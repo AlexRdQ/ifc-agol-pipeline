@@ -1,0 +1,188 @@
+"""Maintain ``groups/<group>.gdb/Merged_<group>``: one multipatch feature class per group.
+
+Every cached row carries ``FileName`` (stamped by the worker), the key used to replace
+the rows of changed or removed IFCs. A cache GDB can hold several IFCs (they are
+converted in batches); when it also holds IFCs that now live in a newer cache, its
+classes are read through a ``FileName IN (...)`` layer. The merge is incremental and
+batched:
+
+* new group / full rebuild: one ``Merge`` of all sources (union of their schemas);
+* update: one ``DeleteFeatures`` for every changed/removed IFC (``FileName IN (...)``),
+  one ``AddFields`` for columns the new sources bring, one ``Append`` of all sources.
+
+The previous version copied each source to ``in_memory``, added and calculated a key
+column and appended it (5 tool calls per source, ~6300 calls per run), and kept only
+the columns of the first IFC of each group.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import arcpy
+
+from config.config import Settings, get_settings
+from utils.logger import get_logger
+from .optimizer import read_sidecar
+
+logger = get_logger("etl.ifc_to_slpk.group_builder")
+
+IFC_KEY_FIELD = "FileName"
+LEGACY_KEY_FIELD = "__ifc_name"  # written by builds before 2026-12; still honoured when deleting
+_IN_CHUNK = 200
+_FIELD_TYPES = {"String": "TEXT", "Integer": "LONG", "SmallInteger": "SHORT", "Double": "DOUBLE",
+                "Single": "FLOAT", "Date": "DATE", "BigInteger": "BIGINTEGER", "GUID": "GUID"}
+
+
+def _state_attr(state: Any, attr: str) -> Optional[str]:
+    return state.get(attr) if isinstance(state, dict) else getattr(state, attr, None)
+
+
+def _collect_multipatch_sources(ifc_states: Iterable[Any], dataset_name: str) -> List[Tuple[str, List[str]]]:
+    """(feature class path or filtered layer, IFC names it contributes) for the members' caches."""
+    by_gdb: Dict[str, List[str]] = {}
+    for state in ifc_states:
+        gdb_path, ifc_name = _state_attr(state, "gdb_path"), _state_attr(state, "name")
+        if gdb_path and ifc_name:
+            by_gdb.setdefault(gdb_path, []).append(ifc_name)
+    sources: List[Tuple[str, List[str]]] = []
+    for gdb_path, names in by_gdb.items():
+        dataset_path = os.path.join(gdb_path, dataset_name)
+        if not arcpy.Exists(dataset_path):
+            continue
+        sidecar = read_sidecar(gdb_path) or {}
+        listed = sidecar.get("keep")
+        stale = bool(set(sidecar.get("files") or names) - set(names))  # holds IFCs reconverted elsewhere
+        arcpy.env.workspace = dataset_path
+        try:
+            multipatch = arcpy.ListFeatureClasses(feature_type="Multipatch") or []
+        finally:
+            arcpy.env.workspace = None
+        for feature_class in multipatch:
+            if listed is not None and feature_class not in listed:
+                continue
+            path = os.path.join(dataset_path, feature_class)
+            if stale:
+                layer = f"src_{len(sources)}_{os.getpid()}"
+                arcpy.management.MakeFeatureLayer(path, layer, " OR ".join(in_clauses(IFC_KEY_FIELD, names)))
+                path = layer
+            sources.append((path, names))
+    return sources
+
+
+def in_clauses(field: str, values: Sequence[str], chunk: int = _IN_CHUNK) -> List[str]:
+    """``field IN ('a','b')`` clauses, chunked, with quotes escaped. Pure, unit-tested."""
+    clauses = []
+    ordered = sorted(set(values))
+    for start in range(0, len(ordered), chunk):
+        quoted = ",".join("'" + value.replace("'", "''") + "'" for value in ordered[start:start + chunk])
+        clauses.append(f"{field} IN ({quoted})")
+    return clauses
+
+
+def _delete_ifc_rows(target_fc: str, ifc_names: Sequence[str]) -> int:
+    if not ifc_names:
+        return 0
+    existing = {f.name.upper(): f.name for f in arcpy.ListFields(target_fc)}
+    keys = [existing[k.upper()] for k in (IFC_KEY_FIELD, LEGACY_KEY_FIELD) if k.upper() in existing]
+    if not keys:
+        logger.warning("%s has no %s column; cannot remove rows of changed IFCs", target_fc, IFC_KEY_FIELD)
+        return 0
+    where = " OR ".join(f"({clause})" for key in keys for clause in in_clauses(key, ifc_names))
+    layer = f"del_{os.getpid()}"
+    try:
+        arcpy.management.MakeFeatureLayer(target_fc, layer, where)
+        count = int(arcpy.management.GetCount(layer).getOutput(0))
+        if count:
+            arcpy.management.DeleteFeatures(layer)
+        return count
+    finally:
+        if arcpy.Exists(layer):
+            arcpy.management.Delete(layer)
+
+
+def _add_missing_fields(target_fc: str, sources: Sequence[str]) -> int:
+    """Add to ``target_fc`` the attribute columns any source has and it lacks (one AddFields call)."""
+    existing = {f.name.upper() for f in arcpy.ListFields(target_fc)}
+    to_add: Dict[str, List[Any]] = {}
+    for source in sources:
+        for f in arcpy.ListFields(source):
+            upper = f.name.upper()
+            if upper in existing or upper in to_add or f.type not in _FIELD_TYPES or getattr(f, "required", False):
+                continue
+            spec: List[Any] = [f.name, _FIELD_TYPES[f.type]]
+            if f.type == "String":
+                spec += ["", f.length or 255]
+            to_add[upper] = spec
+    if to_add:
+        arcpy.management.AddFields(target_fc, list(to_add.values()))
+    return len(to_add)
+
+
+def build_group_multipatch(
+    group_id: str,
+    ifc_states: Iterable[Any],
+    settings: Optional[Settings] = None,
+    *,
+    changed_ifcs: Optional[Iterable[str]] = None,
+    removed_ifcs: Optional[Iterable[str]] = None,
+    group_gdb_override: Optional[Path] = None,
+) -> Optional[str]:
+    """Bring ``Merged_<group_id>`` up to date; return its path, or None when the group is empty."""
+    settings = settings or get_settings()
+    changed = set(changed_ifcs or [])
+    removed = set(removed_ifcs or [])
+
+    group_gdb = Path(group_gdb_override) if group_gdb_override else settings.paths.group_workspace / f"{group_id}.gdb"
+    group_gdb.parent.mkdir(parents=True, exist_ok=True)
+    if not arcpy.Exists(str(group_gdb)):
+        arcpy.management.CreateFileGDB(str(group_gdb.parent), group_gdb.name)
+    merged_path = os.path.join(str(group_gdb), f"Merged_{group_id}")
+
+    sources = _collect_multipatch_sources(list(ifc_states), settings.processing.dataset_name)
+    merged_exists = arcpy.Exists(merged_path)
+    # Nothing known to have changed but a rebuild was requested (e.g. build-only after a
+    # separate process-only run): rebuild from scratch rather than guess.
+    full_rebuild = not merged_exists or (not changed and not removed)
+
+    if full_rebuild:
+        if merged_exists:
+            arcpy.management.Delete(merged_path)
+        if not sources:
+            logger.warning("No multipatch sources available for group %s", group_id)
+            return None
+        logger.info("Building %s from %s feature class(es) in one Merge", os.path.basename(merged_path), len(sources))
+        arcpy.management.Merge([path for path, _ in sources], merged_path)
+    else:
+        deleted = _delete_ifc_rows(merged_path, sorted(changed | removed))
+        new_sources = []
+        for path, names in sources:
+            hit = sorted(changed & set(names))
+            if hit and len(hit) < len(names):  # never re-append the unchanged IFCs of a shared cache
+                layer = f"new_{len(new_sources)}_{os.getpid()}"
+                arcpy.management.MakeFeatureLayer(path, layer, " OR ".join(in_clauses(IFC_KEY_FIELD, hit)))
+                path = layer
+            if hit:
+                new_sources.append(path)
+        added_fields = _add_missing_fields(merged_path, new_sources) if new_sources else 0
+        if new_sources:
+            arcpy.management.Append(new_sources, merged_path, "NO_TEST")
+        logger.info(
+            "Updated %s: -%s row(s) of %s IFC(s), +%s source(s) in one Append, %s new column(s)",
+            os.path.basename(merged_path), deleted, len(changed | removed), len(new_sources), added_fields,
+        )
+
+    count = int(arcpy.management.GetCount(merged_path).getOutput(0))
+    if count == 0:
+        logger.info("Merged dataset for group %s is empty; deleting it", group_id)
+        arcpy.management.Delete(merged_path)
+        return None
+    target_wkid = settings.processing.target_wkid
+    if target_wkid and target_wkid > 0:
+        try:
+            arcpy.management.DefineProjection(merged_path, arcpy.SpatialReference(target_wkid))
+        except Exception as exc:
+            logger.warning("Could not define projection for group %s: %s", group_id, exc)
+    return merged_path

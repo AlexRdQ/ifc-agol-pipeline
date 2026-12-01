@@ -1,0 +1,6 @@
+# Runtime dependencies that are NOT bundled with the ArcGIS Pro conda environment.
+# arcpy, arcgis and pandas come from ArcGIS Pro (arcgispro-py3).
+python-dotenv>=1.0
+pyyaml>=6.0
+# Optional: only needed when telemetry.postgres_dsn / PIPELINE_TELEMETRY_DSN is configured.
+# psycopg2-binary>=2.9

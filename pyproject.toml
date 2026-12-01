@@ -1,0 +1,35 @@
+[project]
+name = "ifc-agol-pipeline"
+version = "4.0.0"
+description = "Incremental IFC -> FileGDB -> 3D Object Scene Layer -> ArcGIS Online pipeline (ArcGIS Pro / arcpy)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "python-dotenv>=1.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+postgres = ["psycopg2-binary>=2.9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q -ra"
+filterwarnings = [
+    "ignore::DeprecationWarning:arcgis.*",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+# Correctness rules only for now (pyflakes + syntax errors); style rules can be enabled gradually.
+select = ["F", "E9"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["config", "etl", "utils"]

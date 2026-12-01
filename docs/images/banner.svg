@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="ifc-agol-pipeline: IFC models to 3D scene layers on ArcGIS Online, incremental and unattended">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#151a35"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a855f7"/>
+      <stop offset="0.55" stop-color="#ec4899"/>
+      <stop offset="1" stop-color="#fb923c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.85" cy="0.1" r="0.7">
+      <stop offset="0" stop-color="#a855f7" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.045"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#ec4899"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="420" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="420" rx="20" fill="url(#grid)"/>
+  <rect width="1280" height="420" rx="20" fill="url(#glow)"/>
+
+  <g font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">
+    <rect x="64" y="52" width="356" height="30" rx="15" fill="none" stroke="#a855f7" stroke-opacity="0.6"/>
+    <text x="242" y="72" fill="#d8c8ff" font-size="13" letter-spacing="2" text-anchor="middle" font-family="Consolas, Menlo, monospace">IFC · ARCPY · I3S · ARCGIS ONLINE</text>
+
+    <text x="64" y="146" fill="#ffffff" font-size="56" font-weight="700">ifc-agol-pipeline</text>
+    <text x="64" y="196" font-size="30" font-weight="600"><tspan fill="#e5e7eb">Thousands of IFC models. </tspan><tspan fill="url(#brand)">Live 3D scene layers.</tspan></text>
+    <text x="64" y="232" fill="#9ca3af" font-size="18">Incremental conversion, blue/green publishing and self-healing nightly runs on ArcGIS Pro.</text>
+
+    <!-- pipeline -->
+    <g font-size="15" font-weight="600" text-anchor="middle">
+      <g transform="translate(64,272)">
+        <rect width="150" height="58" rx="12" fill="#1f2547" stroke="#a855f7" stroke-opacity="0.7"/>
+        <text x="75" y="26" fill="#ffffff">IFC models</text>
+        <text x="75" y="45" fill="#9ca3af" font-size="12" font-weight="400">changed only</text>
+      </g>
+      <g transform="translate(262,272)">
+        <rect width="150" height="58" rx="12" fill="#1f2547" stroke="#c053d8" stroke-opacity="0.7"/>
+        <text x="75" y="26" fill="#ffffff">FileGDB</text>
+        <text x="75" y="45" fill="#9ca3af" font-size="12" font-weight="400">batched, filtered</text>
+      </g>
+      <g transform="translate(460,272)">
+        <rect width="150" height="58" rx="12" fill="#1f2547" stroke="#ec4899" stroke-opacity="0.7"/>
+        <text x="75" y="26" fill="#ffffff">SLPK</text>
+        <text x="75" y="45" fill="#9ca3af" font-size="12" font-weight="400">one per group</text>
+      </g>
+      <g transform="translate(658,272)">
+        <rect width="170" height="58" rx="12" fill="#1f2547" stroke="#fb923c" stroke-opacity="0.8"/>
+        <text x="85" y="26" fill="#ffffff">ArcGIS Online</text>
+        <text x="85" y="45" fill="#9ca3af" font-size="12" font-weight="400">web scenes re-pointed</text>
+      </g>
+      <g stroke="#ec4899" stroke-width="2" marker-end="url(#arrow)">
+        <line x1="218" y1="301" x2="256" y2="301"/>
+        <line x1="416" y1="301" x2="454" y2="301"/>
+        <line x1="614" y1="301" x2="652" y2="301"/>
+      </g>
+    </g>
+
+    <!-- numbers -->
+    <g transform="translate(900,112)">
+      <rect width="316" height="236" rx="16" fill="#0f1430" stroke="#ffffff" stroke-opacity="0.08"/>
+      <text x="24" y="40" fill="#9ca3af" font-size="13" letter-spacing="1.5" font-family="Consolas, Menlo, monospace">ON REAL PROJECT DATA</text>
+      <text x="24" y="92" fill="url(#brand)" font-size="40" font-weight="700">5.5×</text>
+      <text x="124" y="80" fill="#e5e7eb" font-size="15">faster per IFC</text>
+      <text x="124" y="99" fill="#9ca3af" font-size="13">331 s → 60 s</text>
+      <text x="24" y="152" fill="url(#brand)" font-size="40" font-weight="700">40×</text>
+      <text x="124" y="140" fill="#e5e7eb" font-size="15">faster verification</text>
+      <text x="124" y="159" fill="#9ca3af" font-size="13">13 min → 19 s</text>
+      <text x="24" y="212" fill="url(#brand)" font-size="40" font-weight="700">0</text>
+      <text x="124" y="200" fill="#e5e7eb" font-size="15">broken web maps</text>
+      <text x="124" y="219" fill="#9ca3af" font-size="13">blue/green swaps, rollback</text>
+    </g>
+
+    <text x="64" y="384" fill="#6b7280" font-size="14">MIT licensed · Windows + ArcGIS Pro · tested without ArcGIS in CI</text>
+    <text x="1216" y="384" fill="#9ca3af" font-size="14" text-anchor="end">Sponsored by <tspan fill="url(#brand)" font-weight="700">BIMfrost</tspan> · bimfrost.no</text>
+  </g>
+</svg>

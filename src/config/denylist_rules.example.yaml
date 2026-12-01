@@ -1,0 +1,34 @@
+# Row-level denylist: IFC elements that never reach the scene layer.
+# Copy to a path of your choice and point filters.denylist_rules_file at it.
+#
+# A rule applies to exactly the discipline and designers it lists (omit `discipline` for every
+# discipline, omit or empty `designers` for every designer). Conditions are SQL where-clauses on the
+# IFC attributes as BIMFileToGeodatabase names them (<PropertySet>_<Property>); a row matching any
+# applicable condition is deleted. Conditions on fields a feature class does not have are skipped.
+#
+# Find the attribute names your models carry with:  python scripts/admin.py fields
+
+rules:
+  # Everywhere: temporary and construction-aid objects
+  - conditions:
+      - "UPPER(Name) LIKE '%FORMWORK%'"
+      - "UPPER(Name) LIKE '%TEMPORARY%'"
+
+  # Structures: reinforcement and fixings are too dense for a web scene
+  - discipline: STR
+    conditions:
+      - "UPPER(Name) LIKE '%REBAR%'"
+      - "UPPER(Name) LIKE '%BOLT%'"
+
+  # Roads, two designers: hide the pavement layers below the wearing course
+  - discipline: ROA
+    designers: [AC, BX]
+    conditions:
+      - "Pset_MaterialCommon_Name IN ('Sub-base', 'Base course', 'Binder course')"
+      - "(Category = 'Slabs' AND tColor = '255,102,255')"
+
+  # Designer codes NO / YES are fine: YAML reads them as booleans, the loader turns them back.
+  - discipline: GEO
+    designers: [NO]
+    conditions:
+      - "Name LIKE '%boring%' ESCAPE '\\'"

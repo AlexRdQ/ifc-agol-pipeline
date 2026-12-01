@@ -1,0 +1,118 @@
+# Example settings for the IFC -> SLPK -> ArcGIS Online pipeline.
+#
+# Copy this file to src/config/settings.yaml (git-ignored), or keep it anywhere and set
+# PIPELINE_SETTINGS=<path>. Unknown keys are rejected, so typos fail at start-up instead
+# of being silently ignored. Secrets never go here: they are read from the environment
+# (.env at the repository root, see .env.example).
+#
+# Only `paths.input_ifc_root` and `paths.working_root` are required; everything else has
+# a sensible default. Values below show the defaults or a worked example.
+
+paths:
+  input_ifc_root: D:\bim\ifc_exports          # folder scanned recursively for *.ifc (UNC paths work)
+  working_root: D:\ifc_pipeline               # state, caches, staging and logs live under here
+  # cache_root / group_workspace / staging_root / logs_root default to <working_root>\cache|groups|staging|logs
+  # selection_manifest: \\server\share\selection.json   # optional curated list instead of a folder walk
+
+# Optional: read the inputs from a JSON manifest instead of walking input_ifc_root.
+# Each entry: {"file_name", "path", "exists", "version_number", "modified_at", "sha256"}.
+selection:
+  enabled: false
+  host_map: {}            # rewrite UNC host names that do not resolve locally, e.g. {build-server: 10.0.0.12}
+  require_exists: true    # skip entries the manifest marks as missing
+  dedupe_by_version: true # keep the highest version_number when a file name appears twice
+
+# How file names map to publication groups (one Scene Layer per group).
+# Either `pattern` (regex with named groups) or `separator` + `fields` (token positions).
+# The example convention: PRJ_<designer>_<phase>_<type>_<discipline>_<sub>_<number>_<text>.ifc
+naming:
+  separator: "_"
+  fields: {designer: 1, discipline: 4, sub_discipline: 5}
+  sub_discipline_values: [EXC, TUN, BRG]       # other values in that position are ignored
+  compound_disciplines: {GEO: [EXC], STR: [TUN, BRG]}  # STR + BRG -> discipline STR_BRG
+  group_template: "{discipline}_{designer}"    # any token, plus {stem} and {parent}
+  unknown: UNK
+  # Regex alternative (takes precedence over separator/fields):
+  # pattern: '^(?P<project>[A-Z0-9]+)-(?P<discipline>[A-Z]{3})-(?P<designer>[A-Z]+)'
+
+processing:
+  dataset_name: IFC_Dataset
+  max_workers: 8              # parallel conversion subprocesses; I/O bound, see docs/performance_plan.md
+  ifcs_per_conversion: 8      # IFCs of one group converted per BIMFileToGeodatabase call (~145 s fixed cost per call)
+  max_batch_mb: 1024          # ...as long as the batch stays under this size
+  worker_timeout_minutes: 240 # a conversion still running after this is killed and retried
+  retry_limit: 2              # an IFC failing this many times is parked in the exclude list until it changes
+  max_build_workers: 4        # parallel SLPK builds
+  arcpy_parallel_factor: "100%"
+  numexpr_max_threads: 8
+  target_wkid: 25833          # output spatial reference (ETRS89 / UTM 33N in the example)
+  keep_coded_fields: true     # keep classification attributes matching coded_field_pattern
+  coded_field_pattern: '^[A-Z]{3}[-_][A-Z]\d{2}'
+  # Native IFC coordinate system, written as <input_ifc_root>/esri_CAD.prj when missing.
+  prj_file_name: esri_CAD.prj
+  prj_content: |
+    PROJCS["ETRS_1989_NTM_Zone_5",
+      GEOGCS["GCS_ETRS_1989",
+        DATUM["D_ETRS_1989",
+          SPHEROID["GRS_1980",6378137.0,298.257222101]],
+        PRIMEM["Greenwich",0.0],
+        UNIT["Degree",0.0174532925199433]],
+      PROJECTION["Transverse_Mercator"],
+      PARAMETER["False_Easting",100000.0],
+      PARAMETER["False_Northing",1000000.0],
+      PARAMETER["Central_Meridian",5.5],
+      PARAMETER["Scale_Factor",1.0],
+      PARAMETER["Latitude_Of_Origin",58.0],
+      UNIT["Meter",1.0],
+      AUTHORITY["EPSG",5105]]
+
+filters:
+  exclude_name_patterns: ["rebar", "formworks", "backup", "_tmp"]   # substring / glob on the file name
+  persistent_exclude_file: D:\ifc_pipeline\config\exclude_list.txt
+  denylist_rules_file: D:\ifc_pipeline\config\denylist_rules.yaml   # see denylist_rules.example.yaml; null = no denylist
+  feature_class_whitelist: []                                         # empty = keep every IFC category
+  feature_class_blacklist: ["ExteriorShell", "AnalyticalModel", "TEMP_*"]
+  drop_empty_feature_classes: true
+
+simplification:
+  enable_geometry_repair: true
+  texture_optimization: DESKTOP       # DESKTOP | MOBILE | ALL | NONE (Create3DObjectSceneLayerPackage)
+  drop_small_parts_threshold: 0.05    # m3 for multipatch volumes (area/length for other shapes); 0 = off
+  preserve_fields: ["GlobalID", "Color", "FileName", "IfcGUID", "Name"]
+
+publishing:
+  max_publish_workers: 3
+  agol:
+    org_url: https://www.arcgis.com
+    username_env: AGOL_USERNAME       # names of the environment variables, not the values
+    password_env: AGOL_PASSWORD
+    target_folder: 3d_scene_slpk
+    folder_prefix: ""
+    item_title_prefix: "IFC_"          # Scene Layer titles become <prefix><group id>
+    share_everyone: false
+    share_org: true
+    share_groups: []
+    delete_slpk_after_publish: true   # delete the uploaded Scene Package once the layer is live
+    default_tags: [slpk, 3d, scene, ifc]
+    default_snippet: "Automated SLPK generated by the IFC to SLPK pipeline"
+    default_description: "Scene layer package created automatically from the latest IFC exports."
+    status_table_title: "IFC Updates" # hosted table listing every IFC and its last change; "" = off
+  policy:
+    publish_when: hash-changed        # hash-changed | always | never
+
+telemetry:
+  metrics_store: D:\ifc_pipeline\metrics\run_metrics.db   # SQLite; used when no Postgres DSN is set
+  postgres_dsn: null
+  postgres_dsn_env: PIPELINE_TELEMETRY_DSN                # optional
+
+notifications:
+  enabled: false
+  sender_email: pipeline@example.com
+  sender_password_env: SMTP_PASSWORD
+  smtp_server: smtp.office365.com
+  smtp_port: 587
+  recipients: [gis-team@example.com]
+  subject_prefix: "[GIS 3D Pipeline]"
+  contact_email: gis-team@example.com
+  attach_metrics_json: true
+  max_list_items: 12

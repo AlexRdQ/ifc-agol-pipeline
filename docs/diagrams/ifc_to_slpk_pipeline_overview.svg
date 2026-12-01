@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260">
+  <defs>
+    <style>
+      .box-stage {
+        fill: #e3f2fd;
+        stroke: #1565c0;
+        stroke-width: 1.3;
+      }
+      .box-artifact {
+        fill: #e8f5e9;
+        stroke: #2e7d32;
+        stroke-width: 1.3;
+      }
+      .title {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 18px;
+        font-weight: bold;
+        fill: #212121;
+        text-anchor: middle;
+      }
+      .subtitle {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 12px;
+        fill: #424242;
+        text-anchor: middle;
+      }
+      .label {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 12px;
+        fill: #0d47a1;
+        text-anchor: middle;
+      }
+      .label-artifact {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 12px;
+        fill: #1b5e20;
+        text-anchor: middle;
+      }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#424242" />
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="450" y="26" class="title">IFC to SLPK pipeline</text>
+  <text x="450" y="44" class="subtitle">Run stages and main artifacts</text>
+
+  <!-- Stage boxes (top row) -->
+  <!-- scan -->
+  <rect x="50" y="70" width="140" height="60" rx="8" ry="8" class="box-stage" />
+  <text x="120" y="90" class="label">scan</text>
+  <text x="120" y="106" class="label">inventory + hash</text>
+
+  <!-- process-ifcs -->
+  <rect x="215" y="70" width="140" height="60" rx="8" ry="8" class="box-stage" />
+  <text x="285" y="90" class="label">process-ifcs</text>
+  <text x="285" y="106" class="label">IFC to FileGDB</text>
+
+  <!-- assemble -->
+  <rect x="380" y="70" width="140" height="60" rx="8" ry="8" class="box-stage" />
+  <text x="450" y="90" class="label">assemble</text>
+  <text x="450" y="106" class="label">group merge</text>
+
+  <!-- build-slpk -->
+  <rect x="545" y="70" width="140" height="60" rx="8" ry="8" class="box-stage" />
+  <text x="615" y="90" class="label">build-slpk</text>
+  <text x="615" y="106" class="label">SLPK packaging</text>
+
+  <!-- publish -->
+  <rect x="710" y="70" width="140" height="60" rx="8" ry="8" class="box-stage" />
+  <text x="780" y="90" class="label">publish</text>
+  <text x="780" y="106" class="label">AGOL scene</text>
+
+  <!-- Horizontal arrows between stages -->
+  <line x1="190" y1="100" x2="215" y2="100" stroke="#424242" stroke-width="1.2" marker-end="url(#arrow)" />
+  <line x1="355" y1="100" x2="380" y2="100" stroke="#424242" stroke-width="1.2" marker-end="url(#arrow)" />
+  <line x1="520" y1="100" x2="545" y2="100" stroke="#424242" stroke-width="1.2" marker-end="url(#arrow)" />
+  <line x1="685" y1="100" x2="710" y2="100" stroke="#424242" stroke-width="1.2" marker-end="url(#arrow)" />
+
+  <!-- Artifact boxes (bottom row) -->
+  <!-- IFC source -->
+  <rect x="50" y="150" width="140" height="60" rx="8" ry="8" class="box-artifact" />
+  <text x="120" y="170" class="label-artifact">IFC source</text>
+  <text x="120" y="186" class="label-artifact">paths.input_ifc_root</text>
+
+  <!-- Per-IFC cache -->
+  <rect x="215" y="150" width="140" height="60" rx="8" ry="8" class="box-artifact" />
+  <text x="285" y="170" class="label-artifact">Per-IFC GDB cache</text>
+  <text x="285" y="186" class="label-artifact">cache/&lt;group&gt;/&lt;ifc&gt;.gdb</text>
+
+  <!-- Group GDB -->
+  <rect x="380" y="150" width="140" height="60" rx="8" ry="8" class="box-artifact" />
+  <text x="450" y="170" class="label-artifact">Group GDB</text>
+  <text x="450" y="186" class="label-artifact">groups/&lt;group&gt;.gdb</text>
+
+  <!-- Staging SLPK -->
+  <rect x="545" y="150" width="140" height="60" rx="8" ry="8" class="box-artifact" />
+  <text x="615" y="170" class="label-artifact">Staging SLPK</text>
+  <text x="615" y="186" class="label-artifact">staging/&lt;item&gt;.slpk</text>
+
+  <!-- AGOL Scene -->
+  <rect x="710" y="150" width="140" height="60" rx="8" ry="8" class="box-artifact" />
+  <text x="780" y="170" class="label-artifact">AGOL Scene Layer</text>
+  <text x="780" y="186" class="label-artifact">published scene + maps</text>
+
+  <!-- Vertical connectors stage -> artifact -->
+  <line x1="120" y1="130" x2="120" y2="150" stroke="#9e9e9e" stroke-width="1" marker-end="url(#arrow)" />
+  <line x1="285" y1="130" x2="285" y2="150" stroke="#9e9e9e" stroke-width="1" marker-end="url(#arrow)" />
+  <line x1="450" y1="130" x2="450" y2="150" stroke="#9e9e9e" stroke-width="1" marker-end="url(#arrow)" />
+  <line x1="615" y1="130" x2="615" y2="150" stroke="#9e9e9e" stroke-width="1" marker-end="url(#arrow)" />
+  <line x1="780" y1="130" x2="780" y2="150" stroke="#9e9e9e" stroke-width="1" marker-end="url(#arrow)" />
+</svg>
