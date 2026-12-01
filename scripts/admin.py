@@ -9,6 +9,7 @@
     python scripts/admin.py share [--apply]        apply publishing.agol.share_* to every layer in the folder
     python scripts/admin.py link [--apply] [--scene S]  add layers no web scene uses to the scenes (next to
                                                    their discipline); default scenes: link_new_layers_to
+    python scripts/admin.py tidy [--apply]         web scenes: add missing layers to their discipline group, sort, report
     python scripts/admin.py fields [--out CSV]     attribute columns present in the caches (GDAL, no arcpy)
 
 Uses the same settings (PIPELINE_SETTINGS) and .env as the pipeline. Commands that change
@@ -160,6 +161,18 @@ def cmd_link(args, settings) -> int:
     return 0
 
 
+def cmd_tidy(args, settings) -> int:
+    from utils.agol_publisher import AGOLPublisher
+
+    pub = AGOLPublisher(settings)
+    scenes = args.scene or settings.publishing.agol.link_new_layers_to
+    layers = [layer for g in _state(settings).iter_groups() if g.scene_layer_item_id and g.slpk_path
+              for layer in [pub.gis.content.get(g.scene_layer_item_id)] if layer is not None]
+    for note in pub.tidy_scenes(scenes, layers, apply=args.apply) or ["nothing to do"]:
+        print(note)
+    return 0
+
+
 def cmd_fields(args, settings) -> int:
     from osgeo import ogr
 
@@ -209,6 +222,9 @@ def main() -> int:
     sub.add_parser("consolidate").add_argument("--apply", action="store_true")
     sub.add_parser("share").add_argument("--apply", action="store_true")
     sub.add_parser("fields").add_argument("--out")
+    p = sub.add_parser("tidy")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--scene", action="append")
     p = sub.add_parser("link")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--scene", action="append", help="web scene id or exact title (repeatable)")

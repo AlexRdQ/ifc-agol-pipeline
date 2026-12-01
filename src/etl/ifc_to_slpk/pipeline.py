@@ -92,6 +92,9 @@ def _build_group_task(payload: Dict[str, Any]) -> Dict[str, Any]:
     from .group_builder import build_group_multipatch
     from .slpk_builder import build_slpk
 
+    from utils.logger import setup_logging
+
+    setup_logging()  # build processes are spawned: without this their messages never reach the run log
     settings = get_settings()
     if settings.processing.arcpy_parallel_factor:
         arcpy.env.parallelProcessingFactor = settings.processing.arcpy_parallel_factor
@@ -405,6 +408,22 @@ class IFCPipeline:
                 logger.warning("Could not retire the layer of empty group %s: %s", g.group_id, exc)
         return retired
 
+    def _tidy_scenes(self) -> List[str]:
+        """Keep the configured web scenes complete and ordered (see AGOLPublisher.tidy_scenes)."""
+        scenes = self.settings.publishing.agol.link_new_layers_to
+        if not scenes:
+            return []
+        try:
+            layers = [layer for g in self.state.iter_groups() if g.scene_layer_item_id and g.slpk_path
+                      for layer in [self.publisher.gis.content.get(g.scene_layer_item_id)] if layer is not None]
+            notes = self.publisher.tidy_scenes(scenes, layers)
+        except Exception as exc:
+            logger.warning("Web scene check failed: %s", exc)
+            return [f"web scene check failed: {exc}"]
+        for note in notes:
+            logger.info("Web scenes: %s", note)
+        return notes
+
     def _sync_status_table(self, descriptors: Sequence[IFCDescriptor]) -> None:
         mtimes = {d.name: d.mtime for d in descriptors}
         groups = {g.group_id: g for g in self.state.iter_groups()}
@@ -487,6 +506,7 @@ class IFCPipeline:
                 if publish:
                     self._publish(items, m, summary)
                     m["retired"] = self._retire_empty_groups()
+                    summary.scene_notes = self._tidy_scenes()
                     self._sync_status_table(descriptors)
             if publish:
                 with self._stage("verify") as m:

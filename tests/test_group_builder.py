@@ -22,6 +22,7 @@ def fake_arcpy(monkeypatch, tmp_path):
         monkeypatch.setattr(arcpy.management, name, mock)
         calls[name] = mock
     monkeypatch.setattr(arcpy.management, "GetCount", MagicMock(return_value=SimpleNamespace(getOutput=lambda i: "5")))
+    monkeypatch.setattr(group_builder, "_check_rows", lambda path, expected, step: None)
     monkeypatch.setattr(group_builder, "_collect_multipatch_sources",
                         lambda states, dataset: [(f"C:/c/{s['name']}.gdb/D/Walls", [s["name"]]) for s in states])
     return calls
@@ -73,3 +74,10 @@ def test_shared_cache_is_filtered_only_when_it_holds_ifcs_living_elsewhere(monke
     assert batch_names == ["a.ifc", "b.ifc"] and single_names == ["c.ifc"]
     assert single_src.endswith("Walls") and not batch_src.endswith("Walls")  # only the stale cache is filtered
     assert layer.call_count == 1 and layer.call_args.args[2] == "FileName IN ('a.ifc','b.ifc')"
+
+
+def test_conflicting_fields_detects_mixed_types():
+    from etl.ifc_to_slpk.group_builder import conflicting_fields
+
+    assert conflicting_fields([{"GUID": "Double", "NAME": "String"}, {"GUID": "String", "NAME": "String"}, {}]) == {"GUID"}
+    assert conflicting_fields([{"A": "Integer"}, {"B": "String"}]) == set()

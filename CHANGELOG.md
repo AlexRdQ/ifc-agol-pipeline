@@ -21,6 +21,9 @@
 - Wrapper: `-Schedule` removed (the weekly re-upload checklist is gone).
 
 ### Added
+- Web scene layout: a new layer goes into its discipline's group (created if missing); pipeline layers
+  are kept in alphabetical order; layers outside their siblings' group are reported in the run e-mail
+  (`admin.py tidy [--apply]`).
 - `naming.allowed` / `naming.skip_invalid`: IFCs whose names break the convention are listed in the run
   e-mail and, optionally, left out (their stray groups empty out and their layers are retired).
 - `publishing.agol.link_new_layers_to`: new layers are added to the listed web scenes next to their
@@ -58,6 +61,10 @@
 - The publish worker cap of 3 is now just the default of `publishing.max_publish_workers`.
 
 ### Fixed
+- Two publish threads re-pointing the same web scene overwrote each other's change (lost update);
+  scene read-modify-writes are now serialised.
+- Merge silently dropped rows whose attribute did not fit the first source's field type (a whole
+  bridge girder); mixed-type fields become text and row counts are verified.
 - IFCs read from folders without `esri_CAD.prj` (every manifest folder) were converted unprojected and
   published thousands of km away (283 of 1,570 in production). Each batch is now converted from a local
   copy with the .prj beside it; `processing.expected_extent` fails conversions that land elsewhere.

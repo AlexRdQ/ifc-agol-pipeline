@@ -78,27 +78,79 @@ def _scene():
                 {"id": "b", "title": "IFC_GEO_EXC_FS", "itemId": "2" * 32, "layerType": "ArcGISSceneServiceLayer",
                  "url": "https://h/b/SceneServer/layers/0", "visibility": True}]},
             {"title": "STR", "layerType": "GroupLayer", "layers": [
-                {"id": "c", "title": "IFC_STR_CN", "itemId": "3" * 32, "layerType": "ArcGISSceneServiceLayer"}]}]
+                {"id": "d", "title": "IFC_STR_DE", "itemId": "4" * 32, "layerType": "ArcGISSceneServiceLayer"},
+                {"id": "c", "title": "IFC_STR_CN", "itemId": "3" * 32, "layerType": "ArcGISSceneServiceLayer"}]},
+            {"title": "Roads 2D", "layerType": "GroupLayer", "layers": [{"title": "Centerlines", "itemId": "r" * 32}]}]
 
 
 def test_new_layer_goes_next_to_its_discipline():
-    from utils.agol_publisher import insert_next_to_sibling
+    from utils.scene_layout import ensure_layer
 
     layers = _scene()
-    assert insert_next_to_sibling(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer") == "IFC_GEO_DE"
+    assert ensure_layer(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer", 2) == "IFC_GEO_DE"
     geo = layers[1]["layers"]
     added = geo[1]
     assert [x["title"] for x in geo] == ["IFC_GEO_DE", "IFC_GEO_FS", "IFC_GEO_EXC_FS"]
     assert added["itemId"] == "9" * 32 and added["url"] == "https://h/n/SceneServer/layers/0"
-    assert added["visibility"] is False and added["opacity"] == 0.8 and added["layerType"] == "ArcGISSceneServiceLayer"
-    # idempotent: the item is already there
-    assert insert_next_to_sibling(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer") is None
+    assert added["visibility"] is False and added["opacity"] == 0.8
+    assert ensure_layer(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer", 2) is None  # idempotent
 
 
-def test_no_sibling_means_no_change():
-    from utils.agol_publisher import insert_next_to_sibling
+def test_new_discipline_gets_its_own_group_after_the_discipline_groups():
+    from utils.scene_layout import ensure_layer
 
     layers = _scene()
-    before = repr(layers)
-    assert insert_next_to_sibling(layers, "IFC_WSS_CN", "8" * 32, "https://h/w/SceneServer") is None  # only "DF" shared
-    assert repr(layers) == before
+    assert ensure_layer(layers, "IFC_WSS_CN", "8" * 32, "https://h/w/SceneServer", 2) is None  # no group requested
+    assert ensure_layer(layers, "IFC_WSS_CN", "8" * 32, "https://h/w/SceneServer", 2, new_group_title="WSS") == "WSS"
+    assert [g["title"] for g in layers] == ["Basemaps", "GEO", "STR", "WSS", "Roads 2D"]
+    assert layers[3]["layers"][0]["title"] == "IFC_WSS_CN"
+
+
+def test_sort_and_misplaced():
+    from utils.scene_layout import misplaced_layers, sort_pipeline_layers
+
+    layers = _scene()
+    layers[1]["layers"].append({"title": "IFC_STR_AC", "itemId": "5" * 32})  # a STR layer in the GEO group
+    is_pipe = lambda t: t.startswith("IFC_")  # noqa: E731
+    assert sort_pipeline_layers(layers, is_pipe) is True
+    assert [x["title"] for x in layers[2]["layers"]] == ["IFC_STR_CN", "IFC_STR_DE"]
+    assert sort_pipeline_layers(layers, is_pipe) is False
+    assert misplaced_layers(layers, is_pipe, 2) == ["IFC_STR_AC is in GEO, its siblings in STR"]
+
+
+def test_group_named_after_a_title_token_is_not_misplaced():
+    from utils.scene_layout import misplaced_layers
+
+    layers = [{"title": "STR", "layerType": "GroupLayer", "layers": [{"title": "IFC_STR_CN", "itemId": "1" * 32},
+                                                                   {"title": "IFC_STR_AC", "itemId": "2" * 32}]},
+              {"title": "TUN", "layerType": "GroupLayer", "layers": [{"title": "IFC_STR_TUN_AC", "itemId": "3" * 32}]}]
+    assert misplaced_layers(layers, lambda t: t.startswith("IFC_"), 2) == []
+
+
+def test_concurrent_rewires_of_the_same_scene_keep_both_changes(settings):
+    import threading
+    import time
+
+    scene = {"operationalLayers": [{"itemId": "a" * 32}, {"itemId": "b" * 32}]}
+
+    class Dep:
+        id, title = "w" * 32, "scene"
+
+        def get_data(self):
+            data = __import__("copy").deepcopy(scene)
+            time.sleep(0.05)  # widen the read-modify-write window
+            return data
+
+        def update(self, data):
+            scene.clear()
+            scene.update(data)
+
+    pub = AGOLPublisher(settings)
+    old_new = [("a" * 32, "c" * 32), ("b" * 32, "d" * 32)]
+    threads = [threading.Thread(target=pub.rewire, args=([Dep()], types.SimpleNamespace(id=o, url=""),
+                                                         types.SimpleNamespace(id=n, url=""))) for o, n in old_new]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert [layer["itemId"] for layer in scene["operationalLayers"]] == ["c" * 32, "d" * 32]

@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from config.config import Settings, get_settings
 from utils.agol_index import WebContentIndex, normalize_url
+from utils.scene_layout import ensure_layer, misplaced_layers, sort_pipeline_layers
 from utils.logger import get_logger
 
 logger = get_logger("utils.agol_publisher")
@@ -84,54 +85,6 @@ def swap_references(payload: Any, *, old_id: str, old_url: str, new_id: str, new
     return changed
 
 
-def insert_next_to_sibling(layers: List[Dict[str, Any]], title: str, item_id: str, url: str,
-                           min_common_tokens: int = 2) -> Optional[str]:
-    """Add a scene layer to a web scene's ``operationalLayers`` next to its closest sibling (in place).
-
-    The sibling is the layer whose title shares the most leading ``_`` tokens with ``title``
-    (``IFC_GEO_FS`` -> a ``IFC_GEO_*`` layer), at least ``min_common_tokens``; the copy keeps the
-    sibling's layer type, visibility and opacity, so it lands in the same group layer. Returns the
-    sibling's title, or None (nothing added) when the scene has no sibling or already has the item.
-    Pure, unit-tested.
-    """
-    tokens = title.split("_")
-    best: Optional[Tuple[int, List[Dict[str, Any]], int]] = None
-
-    def common(other: str) -> int:
-        n = 0
-        for a, b in zip(tokens, str(other).split("_")):
-            if a != b:
-                break
-            n += 1
-        return n
-
-    def walk(container: List[Dict[str, Any]]) -> bool:
-        nonlocal best
-        for i, layer in enumerate(container):
-            if not isinstance(layer, dict):
-                continue
-            if layer.get("itemId") == item_id:
-                return True
-            if layer.get("layerType") == "GroupLayer":
-                if walk(layer.get("layers") or []):
-                    return True
-            elif layer.get("itemId"):
-                score = common(layer.get("title", ""))
-                if score >= min_common_tokens and (best is None or score > best[0]):
-                    best = (score, container, i)
-        return False
-
-    if walk(layers) or best is None:
-        return None
-    _, container, i = best
-    sibling = container[i]
-    new_layer = {k: sibling[k] for k in ("layerType", "visibility", "opacity", "listMode") if k in sibling}
-    new_layer.update(id=uuid.uuid4().hex[:12], title=title, itemId=item_id,
-                     url=url.rstrip("/") + ("/layers/0" if "/layers/" in str(sibling.get("url", "")) else ""))
-    container.insert(i + 1, new_layer)
-    return sibling.get("title")
-
-
 def resolve_result(candidate: Any) -> Any:
     """Unwrap the futures/jobs some arcgis calls return until an Item comes out."""
     for _ in range(5):
@@ -159,6 +112,9 @@ class AGOLPublisher:
         self.cfg = self.settings.publishing.agol
         self._gis = None
         self._lock = threading.RLock()
+        # Web scenes are read, modified and written back; two publish threads re-pointing the same scene
+        # used to overwrite each other's change (a lost update left 3 scene layers pointing at deleted items).
+        self._scene_lock = threading.RLock()
         self._folders: Dict[str, str] = {}
         self._web_index: Optional[WebContentIndex] = None
         self.deleted_ids: set = set()  # AGOL search keeps listing deleted items for a while
@@ -249,6 +205,10 @@ class AGOLPublisher:
         return list(found.values())
 
     def rewire(self, dependents: Sequence[Any], old: Any, new: Any) -> List[Tuple[Any, Any]]:
+        with self._scene_lock:
+            return self._rewire_unlocked(dependents, old, new)
+
+    def _rewire_unlocked(self, dependents: Sequence[Any], old: Any, new: Any) -> List[Tuple[Any, Any]]:
         """Point dependents from ``old`` to ``new``; returns (item, original JSON) for rollback."""
         done: List[Tuple[Any, Any]] = []
         try:
@@ -266,6 +226,10 @@ class AGOLPublisher:
         return done
 
     def restore(self, rewired: Sequence[Tuple[Any, Any]]) -> None:
+        with self._scene_lock:
+            return self._restore_unlocked(rewired)
+
+    def _restore_unlocked(self, rewired: Sequence[Tuple[Any, Any]]) -> None:
         for item, data in reversed(rewired):
             try:
                 self.retry(item.update, data=data)
@@ -455,32 +419,78 @@ class AGOLPublisher:
                     len(rewired), result["seconds"])
         return result
 
-    def link_to_scenes(self, layer: Any, scenes: Sequence[str], apply: bool = True) -> Tuple[List[str], List[str]]:
-        """Add ``layer`` to each web scene/map in ``scenes`` (ids or exact titles of the owner's items) next
-        to its closest sibling. Returns (scenes changed, notes for scenes left alone)."""
-        index = self.web_index()
-        entries = {e.id: e for e in index.entries()}
+    def _scenes(self, refs: Sequence[str]) -> Tuple[List[Any], List[str]]:
+        """Owner's web scenes/maps by id or exact title."""
+        entries = {e.id: e for e in self.web_index().entries()}
         by_title = {e.title: e.id for e in entries.values()}
-        min_common = len([t for t in (self.cfg.item_title_prefix or "").split("_") if t]) + 1
-        linked, notes = [], []
-        for ref in scenes:
+        found, notes = [], []
+        for ref in refs:
             web_id = ref if ref in entries else by_title.get(ref)
-            if not web_id:
+            if web_id:
+                found.append(self.retry(self.gis.content.get, web_id))
+            else:
                 notes.append(f"web scene {ref!r} not found among the owner's items")
-                continue
-            item = self.retry(self.gis.content.get, web_id)
+        return found, notes
+
+    def _min_common(self) -> int:
+        return len([t for t in (self.cfg.item_title_prefix or "").split("_") if t]) + 1
+
+    def _discipline_of(self, title: str) -> str:
+        prefix = self.cfg.item_title_prefix or ""
+        return (title[len(prefix):] if prefix and title.startswith(prefix) else title).split("_")[0]
+
+    def link_to_scenes(self, layer: Any, scenes: Sequence[str], apply: bool = True) -> Tuple[List[str], List[str]]:
+        with self._scene_lock:
+            return self._link_to_scenes_unlocked(layer, scenes, apply)
+
+    def _link_to_scenes_unlocked(self, layer: Any, scenes: Sequence[str], apply: bool = True) -> Tuple[List[str], List[str]]:
+        """Add ``layer`` to each web scene next to its closest sibling, or into a new group named after its
+        discipline when the scene has none. Returns (scenes changed, notes)."""
+        linked, (items, notes) = [], self._scenes(scenes)
+        for item in items:
             data = self.retry(item.get_data)
-            sibling = insert_next_to_sibling(data.setdefault("operationalLayers", []), layer.title, layer.id,
-                                             layer.url or "", min_common)
-            if sibling is None:
-                notes.append(f"{item.title}: no layer of the same discipline (or already there); not added")
+            where = ensure_layer(data.setdefault("operationalLayers", []), layer.title, layer.id, layer.url or "",
+                                 self._min_common(), new_group_title=self._discipline_of(layer.title))
+            if where is None:
                 continue
             if apply:
                 self.retry(item.update, data=data)
-                index.update(web_id, data)
+                self.web_index().update(item.id, data)
             linked.append(item.title)
-            logger.info("%s %s to %s next to %s", "Added" if apply else "Would add", layer.title, item.title, sibling)
+            logger.info("%s %s to %s (next to %s)", "Added" if apply else "Would add", layer.title, item.title, where)
         return linked, notes
+
+    def tidy_scenes(self, scenes: Sequence[str], layers: Sequence[Any], apply: bool = True) -> List[str]:
+        with self._scene_lock:
+            return self._tidy_scenes_unlocked(scenes, layers, apply)
+
+    def _tidy_scenes_unlocked(self, scenes: Sequence[str], layers: Sequence[Any], apply: bool = True) -> List[str]:
+        """Keep the scenes' pipeline layers complete and ordered: add a layer a scene lacks when the scene
+        already has a group for its discipline, sort pipeline layers alphabetically inside each group, and
+        report layers outside the group of their siblings. Returns notes for the run e-mail."""
+        prefix = self.cfg.item_title_prefix or ""
+        known = {getattr(layer, "title", "") for layer in layers}
+
+        def is_pipeline(title: str) -> bool:
+            return title in known or bool(prefix) and title.startswith(prefix)
+
+        items, notes = self._scenes(scenes)
+        for item in items:
+            data = self.retry(item.get_data)
+            ops = data.setdefault("operationalLayers", [])
+            added = [layer.title for layer in layers
+                     if ensure_layer(ops, layer.title, layer.id, layer.url or "", self._min_common()) is not None]
+            reordered = sort_pipeline_layers(ops, is_pipeline)
+            notes += [f"{item.title}: {n}" for n in misplaced_layers(ops, is_pipeline, self._min_common())]
+            if added:
+                notes.append(f"{item.title}: added {', '.join(sorted(added))}")
+            if reordered:
+                notes.append(f"{item.title}: pipeline layers sorted alphabetically within their groups")
+            if (added or reordered) and apply:
+                self.retry(item.update, data=data)
+                self.web_index().update(item.id, data)
+                logger.info("Tidied %s (%s added, order %s)", item.title, len(added), "fixed" if reordered else "kept")
+        return notes
 
     def _copy_thumbnail(self, source: Any, target: Any) -> None:
         if not getattr(source, "thumbnail", None):

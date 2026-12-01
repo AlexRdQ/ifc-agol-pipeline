@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import arcpy
 
@@ -121,6 +121,57 @@ def _add_missing_fields(target_fc: str, sources: Sequence[str]) -> int:
     return len(to_add)
 
 
+def conflicting_fields(types_by_source: Sequence[Dict[str, str]]) -> Set[str]:
+    """Upper-cased attribute names whose type differs between sources. Pure, unit-tested.
+
+    IFC properties are not typed consistently across models (a "DesignGUID" is a number in one
+    model and a GUID string in another). Merge/Append take the type from the first source and
+    silently DROP every row whose value does not fit (WARNING 001156): a whole bridge girder once.
+    """
+    seen: Dict[str, Set[str]] = {}
+    for types in types_by_source:
+        for name, kind in types.items():
+            seen.setdefault(name, set()).add(kind)
+    return {name for name, kinds in seen.items() if len(kinds) > 1}
+
+
+def _attribute_types(path: str) -> Dict[str, str]:
+    return {f.name.upper(): f.type for f in arcpy.ListFields(path)
+            if f.type in _FIELD_TYPES and not getattr(f, "required", False)}
+
+
+def _count(path: str) -> int:
+    return int(arcpy.management.GetCount(path).getOutput(0))
+
+
+def _merge(sources: Sequence[str], out: str) -> None:
+    """One Merge; fields with conflicting types become text so no row is dropped. Verifies the row count."""
+    conflicts = conflicting_fields([_attribute_types(p) for p in sources])
+    mappings = arcpy.FieldMappings()
+    for path in sources:
+        mappings.addTable(path)
+    for i in range(mappings.fieldCount):
+        field_map = mappings.getFieldMap(i)
+        output = field_map.outputField
+        if output.name.upper() in conflicts:
+            output.type, output.length = "String", max(int(output.length or 0), 255)
+            field_map.outputField = output
+            mappings.replaceFieldMap(i, field_map)
+    if conflicts:
+        logger.info("%s: %s field(s) with mixed types stored as text: %s", os.path.basename(out), len(conflicts),
+                    ", ".join(sorted(conflicts)[:10]))
+    expected = sum(_count(p) for p in sources)
+    arcpy.management.Merge(list(sources), out, mappings)
+    _check_rows(out, expected, "Merge")
+
+
+def _check_rows(path: str, expected: int, step: str) -> None:
+    got = _count(path)
+    if got != expected:
+        raise RuntimeError(f"{step} into {os.path.basename(path)} wrote {got} rows, expected {expected}: rows were "
+                           "dropped (see the geoprocessing warnings); not publishing an incomplete layer")
+
+
 def build_group_multipatch(
     group_id: str,
     ifc_states: Iterable[Any],
@@ -146,6 +197,11 @@ def build_group_multipatch(
     # Nothing known to have changed but a rebuild was requested (e.g. build-only after a
     # separate process-only run): rebuild from scratch rather than guess.
     full_rebuild = not merged_exists or (not changed and not removed)
+    if not full_rebuild:
+        incoming = [path for path, names in sources if changed & set(names)]
+        if incoming and conflicting_fields([_attribute_types(merged_path)] + [_attribute_types(p) for p in incoming]):
+            logger.info("Changed IFCs of %s bring fields with another type; rebuilding the group", group_id)
+            full_rebuild = True
 
     if full_rebuild:
         if merged_exists:
@@ -154,9 +210,10 @@ def build_group_multipatch(
             logger.warning("No multipatch sources available for group %s", group_id)
             return None
         logger.info("Building %s from %s feature class(es) in one Merge", os.path.basename(merged_path), len(sources))
-        arcpy.management.Merge([path for path, _ in sources], merged_path)
+        _merge([path for path, _ in sources], merged_path)
     else:
         deleted = _delete_ifc_rows(merged_path, sorted(changed | removed))
+        before = _count(merged_path)
         new_sources = []
         for path, names in sources:
             hit = sorted(changed & set(names))
@@ -168,7 +225,9 @@ def build_group_multipatch(
                 new_sources.append(path)
         added_fields = _add_missing_fields(merged_path, new_sources) if new_sources else 0
         if new_sources:
+            expected = before + sum(_count(p) for p in new_sources)
             arcpy.management.Append(new_sources, merged_path, "NO_TEST")
+            _check_rows(merged_path, expected, "Append")
         logger.info(
             "Updated %s: -%s row(s) of %s IFC(s), +%s source(s) in one Append, %s new column(s)",
             os.path.basename(merged_path), deleted, len(changed | removed), len(new_sources), added_fields,

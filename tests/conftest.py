@@ -53,6 +53,7 @@ if os.environ.get("PIPELINE_TESTS_REAL_ARCPY") != "1" and "arcpy" not in sys.mod
     arcpy_stub.ListFields = MagicMock(name="arcpy.ListFields", return_value=[])
     arcpy_stub.ListFeatureClasses = MagicMock(name="arcpy.ListFeatureClasses", return_value=[])
     arcpy_stub.SpatialReference = MagicMock(name="arcpy.SpatialReference")
+    arcpy_stub.FieldMappings = MagicMock(name="arcpy.FieldMappings")
     arcpy_stub.CheckExtension = MagicMock(return_value="Available")
     arcpy_stub.CheckOutExtension = MagicMock(return_value="CheckedOut")
     arcpy_stub.CheckInExtension = MagicMock(return_value="CheckedIn")
