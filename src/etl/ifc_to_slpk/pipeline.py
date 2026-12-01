@@ -410,8 +410,9 @@ class IFCPipeline:
 
     def _tidy_scenes(self) -> List[str]:
         """Keep the configured web scenes complete and ordered (see AGOLPublisher.tidy_scenes)."""
-        scenes = self.settings.publishing.agol.link_new_layers_to
-        if not scenes:
+        agol = self.settings.publishing.agol
+        scenes = agol.link_new_layers_to
+        if not scenes and not agol.scenes_without_popups:
             return []
         try:
             layers = [layer for g in self.state.iter_groups() if g.scene_layer_item_id and g.slpk_path

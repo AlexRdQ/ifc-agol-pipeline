@@ -127,6 +127,8 @@ class AGOLConfig:
     # Web scenes/maps (ids or exact titles) that newly created layers are added to, next to the layer
     # of the same discipline; scenes without such a layer are left alone and reported.
     link_new_layers_to: List[str] = field(default_factory=list)
+    # Web scenes (ids or titles) where pipeline layers must never open a popup (e.g. a public app).
+    scenes_without_popups: List[str] = field(default_factory=list)
     # Hosted table listing every IFC and when it last changed; empty string disables it.
     status_table_title: str = "IFC Updates"
 

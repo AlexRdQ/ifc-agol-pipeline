@@ -66,7 +66,8 @@ def ensure_layer(layers: List[Layer], title: str, item_id: str, url: str, min_co
         container, i, template = group["layers"], len(group["layers"]) - 1, {"layerType": "ArcGISSceneServiceLayer"}
     else:
         return None
-    new_layer = {k: template[k] for k in ("layerType", "visibility", "opacity", "listMode") if k in template}
+    new_layer = {k: template[k] for k in ("layerType", "visibility", "opacity", "listMode", "disablePopup", "showLegend")
+                 if k in template}
     new_layer.update(id=uuid.uuid4().hex[:12], title=title, itemId=item_id,
                      url=url.rstrip("/") + ("/layers/0" if "/layers/" in str(template.get("url", "/layers/")) else ""))
     container.insert(i + 1, new_layer)
@@ -93,6 +94,16 @@ def sort_pipeline_layers(layers: List[Layer], is_pipeline: Callable[[str], bool]
     for group in layers:
         if group.get("layerType") == "GroupLayer":
             visit(group.setdefault("layers", []))
+    return changed
+
+
+def disable_popups(layers: List[Layer], is_pipeline: Callable[[str], bool]) -> List[str]:
+    """Set ``disablePopup`` on every pipeline layer (for scenes whose models must not be queryable)."""
+    changed = []
+    for _, _, layer, _ in _walk(layers):
+        if is_pipeline(str(layer.get("title", ""))) and layer.get("disablePopup") is not True:
+            layer["disablePopup"] = True
+            changed.append(str(layer.get("title")))
     return changed
 
 

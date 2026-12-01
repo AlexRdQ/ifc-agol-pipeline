@@ -108,6 +108,7 @@ publishing:
     # Web scenes (ids or exact titles) a NEW layer is added to, next to the layer of the same discipline
     # (so it lands in that group layer); scenes without such a layer are left alone and reported.
     link_new_layers_to: []
+    scenes_without_popups: []       # scenes (e.g. a public app) where pipeline layers never open a popup
   policy:
     publish_when: hash-changed        # hash-changed | always | never
 

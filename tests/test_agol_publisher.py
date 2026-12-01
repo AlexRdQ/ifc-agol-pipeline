@@ -154,3 +154,15 @@ def test_concurrent_rewires_of_the_same_scene_keep_both_changes(settings):
     for th in threads:
         th.join()
     assert [layer["itemId"] for layer in scene["operationalLayers"]] == ["c" * 32, "d" * 32]
+
+
+def test_popups_disabled_and_copied_from_sibling():
+    from utils.scene_layout import disable_popups, ensure_layer
+
+    layers = _scene()
+    layers[1]["layers"][0]["disablePopup"] = True
+    ensure_layer(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer", 2)
+    assert layers[1]["layers"][1]["disablePopup"] is True  # copied from its sibling
+    changed = disable_popups(layers, lambda t: t.startswith("IFC_"))
+    assert "IFC_GEO_EXC_FS" in changed and "Ortho" not in changed
+    assert disable_popups(layers, lambda t: t.startswith("IFC_")) == []

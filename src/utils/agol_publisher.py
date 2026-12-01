@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from config.config import Settings, get_settings
 from utils.agol_index import WebContentIndex, normalize_url
-from utils.scene_layout import ensure_layer, misplaced_layers, sort_pipeline_layers
+from utils.scene_layout import disable_popups, ensure_layer, misplaced_layers, sort_pipeline_layers
 from utils.logger import get_logger
 
 logger = get_logger("utils.agol_publisher")
@@ -466,30 +466,37 @@ class AGOLPublisher:
 
     def _tidy_scenes_unlocked(self, scenes: Sequence[str], layers: Sequence[Any], apply: bool = True) -> List[str]:
         """Keep the scenes' pipeline layers complete and ordered: add a layer a scene lacks when the scene
-        already has a group for its discipline, sort pipeline layers alphabetically inside each group, and
-        report layers outside the group of their siblings. Returns notes for the run e-mail."""
+        already has a group for its discipline, sort pipeline layers alphabetically inside each group, report
+        layers outside the group of their siblings, and switch popups off in ``scenes_without_popups``."""
         prefix = self.cfg.item_title_prefix or ""
         known = {getattr(layer, "title", "") for layer in layers}
 
         def is_pipeline(title: str) -> bool:
             return title in known or bool(prefix) and title.startswith(prefix)
 
-        items, notes = self._scenes(scenes)
-        for item in items:
+        linked_items, notes = self._scenes(scenes)
+        no_popup_items, more = self._scenes(self.cfg.scenes_without_popups)
+        notes += more
+        no_popup_ids, linked_ids = {i.id for i in no_popup_items}, {i.id for i in linked_items}
+        for item in {i.id: i for i in [*linked_items, *no_popup_items]}.values():
             data = self.retry(item.get_data)
             ops = data.setdefault("operationalLayers", [])
-            added = [layer.title for layer in layers
-                     if ensure_layer(ops, layer.title, layer.id, layer.url or "", self._min_common()) is not None]
+            added = []
+            if item.id in linked_ids:
+                added = [layer.title for layer in layers
+                         if ensure_layer(ops, layer.title, layer.id, layer.url or "", self._min_common()) is not None]
             reordered = sort_pipeline_layers(ops, is_pipeline)
+            silenced = disable_popups(ops, is_pipeline) if item.id in no_popup_ids else []
             notes += [f"{item.title}: {n}" for n in misplaced_layers(ops, is_pipeline, self._min_common())]
             if added:
                 notes.append(f"{item.title}: added {', '.join(sorted(added))}")
             if reordered:
                 notes.append(f"{item.title}: pipeline layers sorted alphabetically within their groups")
-            if (added or reordered) and apply:
+            if silenced:
+                notes.append(f"{item.title}: popups switched off for {', '.join(sorted(silenced))}")
+            if (added or reordered or silenced) and apply:
                 self.retry(item.update, data=data)
                 self.web_index().update(item.id, data)
-                logger.info("Tidied %s (%s added, order %s)", item.title, len(added), "fixed" if reordered else "kept")
         return notes
 
     def _copy_thumbnail(self, source: Any, target: Any) -> None:
