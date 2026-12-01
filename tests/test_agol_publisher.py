@@ -68,3 +68,37 @@ def test_resolve_result_unwraps_futures_and_jobs():
     future = types.SimpleNamespace(result=lambda: types.SimpleNamespace(item=item))
     assert resolve_result(future) is item
     assert resolve_result(None) is None
+
+
+def _scene():
+    return [{"title": "Basemaps", "layerType": "GroupLayer", "layers": [{"title": "Ortho", "itemId": "o" * 32}]},
+            {"title": "GEO", "layerType": "GroupLayer", "layers": [
+                {"id": "a", "title": "IFC_GEO_DE", "itemId": "1" * 32, "layerType": "ArcGISSceneServiceLayer",
+                 "url": "https://h/a/SceneServer/layers/0", "visibility": False, "opacity": 0.8},
+                {"id": "b", "title": "IFC_GEO_EXC_FS", "itemId": "2" * 32, "layerType": "ArcGISSceneServiceLayer",
+                 "url": "https://h/b/SceneServer/layers/0", "visibility": True}]},
+            {"title": "STR", "layerType": "GroupLayer", "layers": [
+                {"id": "c", "title": "IFC_STR_CN", "itemId": "3" * 32, "layerType": "ArcGISSceneServiceLayer"}]}]
+
+
+def test_new_layer_goes_next_to_its_discipline():
+    from utils.agol_publisher import insert_next_to_sibling
+
+    layers = _scene()
+    assert insert_next_to_sibling(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer") == "IFC_GEO_DE"
+    geo = layers[1]["layers"]
+    added = geo[1]
+    assert [x["title"] for x in geo] == ["IFC_GEO_DE", "IFC_GEO_FS", "IFC_GEO_EXC_FS"]
+    assert added["itemId"] == "9" * 32 and added["url"] == "https://h/n/SceneServer/layers/0"
+    assert added["visibility"] is False and added["opacity"] == 0.8 and added["layerType"] == "ArcGISSceneServiceLayer"
+    # idempotent: the item is already there
+    assert insert_next_to_sibling(layers, "IFC_GEO_FS", "9" * 32, "https://h/n/SceneServer") is None
+
+
+def test_no_sibling_means_no_change():
+    from utils.agol_publisher import insert_next_to_sibling
+
+    layers = _scene()
+    before = repr(layers)
+    assert insert_next_to_sibling(layers, "IFC_WSS_CN", "8" * 32, "https://h/w/SceneServer") is None  # only "DF" shared
+    assert repr(layers) == before

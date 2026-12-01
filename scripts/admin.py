@@ -7,6 +7,8 @@
     python scripts/admin.py verify                 folder check: missing / duplicated / unused layers, stale links
     python scripts/admin.py consolidate [--apply]  remove duplicate layers (rewiring web maps first)
     python scripts/admin.py share [--apply]        apply publishing.agol.share_* to every layer in the folder
+    python scripts/admin.py link [--apply] [--scene S]  add layers no web scene uses to the scenes (next to
+                                                   their discipline); default scenes: link_new_layers_to
     python scripts/admin.py fields [--out CSV]     attribute columns present in the caches (GDAL, no arcpy)
 
 Uses the same settings (PIPELINE_SETTINGS) and .env as the pipeline. Commands that change
@@ -135,6 +137,29 @@ def cmd_share(args, settings) -> int:
     return 0
 
 
+def cmd_link(args, settings) -> int:
+    from utils.agol_publisher import AGOLPublisher
+    from utils.agol_verifier import scenes_in_folder
+
+    pub = AGOLPublisher(settings)
+    agol = settings.publishing.agol
+    scenes = args.scene or agol.link_new_layers_to
+    if not scenes:
+        print("No web scenes given: use --scene or set publishing.agol.link_new_layers_to", file=sys.stderr)
+        return 2
+    index = pub.web_index()
+    layers = scenes_in_folder(pub.con, getattr(pub.gis.users.me, "orgId", None), agol.apply_folder_prefix(agol.target_folder))
+    for hit in sorted(layers, key=lambda h: h.get("title") or ""):
+        if index.referencing(hit["id"], hit.get("url")):
+            continue
+        layer = pub.gis.content.get(hit["id"])
+        linked, notes = pub.link_to_scenes(layer, scenes, apply=args.apply)
+        print(f"{layer.title} ({layer.id}): {'added to' if args.apply else 'would be added to'} {linked or 'nothing'}")
+        for note in notes:
+            print("   ", note)
+    return 0
+
+
 def cmd_fields(args, settings) -> int:
     from osgeo import ogr
 
@@ -184,6 +209,9 @@ def main() -> int:
     sub.add_parser("consolidate").add_argument("--apply", action="store_true")
     sub.add_parser("share").add_argument("--apply", action="store_true")
     sub.add_parser("fields").add_argument("--out")
+    p = sub.add_parser("link")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--scene", action="append", help="web scene id or exact title (repeatable)")
     args = parser.parse_args()
     setup_logging()
     return globals()[f"cmd_{args.command}"](args, get_settings())

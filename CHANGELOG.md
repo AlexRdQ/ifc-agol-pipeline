@@ -21,6 +21,9 @@
 - Wrapper: `-Schedule` removed (the weekly re-upload checklist is gone).
 
 ### Added
+- `publishing.agol.link_new_layers_to`: new layers are added to the listed web scenes next to their
+  discipline; `admin.py link` does the same for layers no web scene uses. A stored layer whose title
+  differs from the group's is never overwritten (a fuzzy match once replaced another group's layer).
 - **Batched conversion**: IFCs of one group go through `BIMFileToGeodatabase` together
   (`processing.ifcs_per_conversion`, `max_batch_mb`) and are post-processed once; rows are stamped with
   `FileName` from `DocName`. 7 IFCs: 423 s in one worker instead of 7 x 199 s.

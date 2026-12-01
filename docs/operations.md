@@ -88,6 +88,7 @@ python scripts\admin.py verify                 # missing / duplicated / unused l
 python scripts\admin.py consolidate --apply    # remove duplicate layers (web maps re-pointed first)
 python scripts\admin.py share --apply          # apply publishing.agol.share_* to every layer
 python scripts\admin.py fields                 # attribute columns present in the caches
+python scripts\admin.py link --apply           # add layers no web scene uses next to their discipline
 python scripts\perf\analyze_run_logs.py --logs-dir D:\ifc_pipeline\logs --last 3
 ```
 

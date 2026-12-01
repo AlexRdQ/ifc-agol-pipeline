@@ -84,6 +84,54 @@ def swap_references(payload: Any, *, old_id: str, old_url: str, new_id: str, new
     return changed
 
 
+def insert_next_to_sibling(layers: List[Dict[str, Any]], title: str, item_id: str, url: str,
+                           min_common_tokens: int = 2) -> Optional[str]:
+    """Add a scene layer to a web scene's ``operationalLayers`` next to its closest sibling (in place).
+
+    The sibling is the layer whose title shares the most leading ``_`` tokens with ``title``
+    (``IFC_GEO_FS`` -> a ``IFC_GEO_*`` layer), at least ``min_common_tokens``; the copy keeps the
+    sibling's layer type, visibility and opacity, so it lands in the same group layer. Returns the
+    sibling's title, or None (nothing added) when the scene has no sibling or already has the item.
+    Pure, unit-tested.
+    """
+    tokens = title.split("_")
+    best: Optional[Tuple[int, List[Dict[str, Any]], int]] = None
+
+    def common(other: str) -> int:
+        n = 0
+        for a, b in zip(tokens, str(other).split("_")):
+            if a != b:
+                break
+            n += 1
+        return n
+
+    def walk(container: List[Dict[str, Any]]) -> bool:
+        nonlocal best
+        for i, layer in enumerate(container):
+            if not isinstance(layer, dict):
+                continue
+            if layer.get("itemId") == item_id:
+                return True
+            if layer.get("layerType") == "GroupLayer":
+                if walk(layer.get("layers") or []):
+                    return True
+            elif layer.get("itemId"):
+                score = common(layer.get("title", ""))
+                if score >= min_common_tokens and (best is None or score > best[0]):
+                    best = (score, container, i)
+        return False
+
+    if walk(layers) or best is None:
+        return None
+    _, container, i = best
+    sibling = container[i]
+    new_layer = {k: sibling[k] for k in ("layerType", "visibility", "opacity", "listMode") if k in sibling}
+    new_layer.update(id=uuid.uuid4().hex[:12], title=title, itemId=item_id,
+                     url=url.rstrip("/") + ("/layers/0" if "/layers/" in str(sibling.get("url", "")) else ""))
+    container.insert(i + 1, new_layer)
+    return sibling.get("title")
+
+
 def resolve_result(candidate: Any) -> Any:
     """Unwrap the futures/jobs some arcgis calls return until an Item comes out."""
     for _ in range(5):
@@ -354,6 +402,11 @@ class AGOLPublisher:
         folder_title = cfg.apply_folder_prefix(cfg.target_folder) if cfg.target_folder else None
         folder_id = self.folder_id(folder_title) if folder_title else None
         old = self.retry(self.gis.content.get, target_item_id) if target_item_id else None
+        if old is not None and (old.title or "").strip().lower() != title.strip().lower():
+            # Never overwrite a layer that is now another group's: in 2026-09 a fuzzy title match made one
+            # group replace another's layer and the second group vanished from every web scene.
+            logger.warning("Stored layer %s of %s is titled %r; not replacing it", old.id, title, old.title)
+            old = None
         if old is None:
             same = self.scenes_titled(title, folder_id)
             old = same[0] if same else None
@@ -391,12 +444,43 @@ class AGOLPublisher:
         if cfg.delete_slpk_after_publish:
             self._try_delete(package)
         warnings += self.consolidate(title, folder_id, new)
-        result = {"status": "swapped" if old else "created", "target_item_id": new.id,
+        linked: List[str] = []
+        if old is None and cfg.link_new_layers_to:
+            linked, link_warnings = self.link_to_scenes(new, cfg.link_new_layers_to)
+            warnings += link_warnings
+        result = {"status": "swapped" if old else "created", "target_item_id": new.id, "linked_to": linked,
                   "old_item_id": getattr(old, "id", None), "dependent_updates": len(rewired),
                   "warnings": warnings, "seconds": round(time.perf_counter() - started, 1)}
         logger.info("Published %s -> %s (%s, %s dependent(s) rewired, %.0fs)", title, new.id, result["status"],
                     len(rewired), result["seconds"])
         return result
+
+    def link_to_scenes(self, layer: Any, scenes: Sequence[str], apply: bool = True) -> Tuple[List[str], List[str]]:
+        """Add ``layer`` to each web scene/map in ``scenes`` (ids or exact titles of the owner's items) next
+        to its closest sibling. Returns (scenes changed, notes for scenes left alone)."""
+        index = self.web_index()
+        entries = {e.id: e for e in index.entries()}
+        by_title = {e.title: e.id for e in entries.values()}
+        min_common = len([t for t in (self.cfg.item_title_prefix or "").split("_") if t]) + 1
+        linked, notes = [], []
+        for ref in scenes:
+            web_id = ref if ref in entries else by_title.get(ref)
+            if not web_id:
+                notes.append(f"web scene {ref!r} not found among the owner's items")
+                continue
+            item = self.retry(self.gis.content.get, web_id)
+            data = self.retry(item.get_data)
+            sibling = insert_next_to_sibling(data.setdefault("operationalLayers", []), layer.title, layer.id,
+                                             layer.url or "", min_common)
+            if sibling is None:
+                notes.append(f"{item.title}: no layer of the same discipline (or already there); not added")
+                continue
+            if apply:
+                self.retry(item.update, data=data)
+                index.update(web_id, data)
+            linked.append(item.title)
+            logger.info("%s %s to %s next to %s", "Added" if apply else "Would add", layer.title, item.title, sibling)
+        return linked, notes
 
     def _copy_thumbnail(self, source: Any, target: Any) -> None:
         if not getattr(source, "thumbnail", None):

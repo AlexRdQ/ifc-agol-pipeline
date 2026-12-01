@@ -118,6 +118,9 @@ class AGOLConfig:
     share_org: bool = False
     share_groups: List[str] = field(default_factory=list)
     delete_slpk_after_publish: bool = True
+    # Web scenes/maps (ids or exact titles) that newly created layers are added to, next to the layer
+    # of the same discipline; scenes without such a layer are left alone and reported.
+    link_new_layers_to: List[str] = field(default_factory=list)
     # Hosted table listing every IFC and when it last changed; empty string disables it.
     status_table_title: str = "IFC Updates"
 
