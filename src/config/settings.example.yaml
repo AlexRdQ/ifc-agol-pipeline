@@ -45,7 +45,8 @@ processing:
   dataset_name: IFC_Dataset
   max_workers: 8              # parallel conversion subprocesses; I/O bound, see docs/performance_plan.md
   ifcs_per_conversion: 8      # IFCs of one group converted per BIMFileToGeodatabase call (~145 s fixed cost per call)
-  max_batch_mb: 1024          # ...as long as the batch stays under this size
+  max_batch_mb: 400           # ...as long as the batch stays under this size
+  solo_above_mb: 50           # bigger IFCs are converted alone (batching only helps small files)
   worker_timeout_minutes: 240 # a conversion still running after this is killed and retried
   retry_limit: 2              # an IFC failing this many times is parked in the exclude list until it changes
   max_build_workers: 4        # parallel SLPK builds

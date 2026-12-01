@@ -116,6 +116,9 @@ def test_assemble_decides_rebuilds(pipeline, tmp_path):
     item.slpk_path.write_bytes(b"x")
     pipeline.state.record_build("STR_CN", item.version_hash, str(item.slpk_path))
     assert pipeline._assemble(descriptors, set(), {})[0].needs_rebuild is False
+    # same file, reconverted in this run (e.g. a fixed conversion): the group must be rebuilt
+    reconverted = pipeline._assemble(descriptors, {A}, {})[0]
+    assert reconverted.needs_rebuild is True and reconverted.changed_ifcs == [A]
     assert pipeline._assemble(descriptors, {A}, {"STR_CN": [C]})[0].removed_ifcs == [C]
     item.slpk_path.unlink()  # staged package lost -> rebuild
     assert pipeline._assemble(descriptors, set(), {})[0].needs_rebuild is True
@@ -139,3 +142,9 @@ def test_run_summary_report():
     plain, html = summary.plain(), summary.html()
     assert "IFCs: 3/4 in 2 groups" in plain and "bad.ifc" in plain and "item.html?id=abc" in plain
     assert "<b>3/4 in 2 groups</b>" in html
+
+
+def test_large_ifcs_are_never_batched():
+    jobs = [_job(f"big{i}.ifc", "G", 300) for i in range(3)] + [_job(f"s{i}.ifc", "G", 5) for i in range(4)]
+    batches = plan_batches(jobs, per_batch=8, max_bytes=10**6, solo_bytes=50)
+    assert sorted(len(b) for b in batches) == [1, 1, 1, 4]  # the three big ones run in parallel

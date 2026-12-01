@@ -41,11 +41,13 @@ logger = get_logger("etl.ifc_to_slpk.pipeline")
 SRC_DIR = Path(__file__).resolve().parents[2]
 
 
-def plan_batches(jobs: Sequence[IFCJob], per_batch: int, max_bytes: int) -> List[List[IFCJob]]:
+def plan_batches(jobs: Sequence[IFCJob], per_batch: int, max_bytes: int, solo_bytes: int = 0) -> List[List[IFCJob]]:
     """Group jobs into conversion batches: same group, bounded count and size, unique file stems.
 
-    Largest IFCs first inside each group, and the heaviest batches first overall, so the
-    stage does not end waiting for one big batch started last. Pure, unit-tested.
+    Only small IFCs are batched: the ~145 s fixed cost per call dominates them, while large IFCs
+    (``solo_bytes`` and up) convert single-threaded for many minutes, so batching them only turns
+    parallel work into sequential work (3 bridge IFCs of 255-383 MB in one batch took > 2 h).
+    Largest first inside each group, heaviest batches first overall. Pure, unit-tested.
     """
     by_group: Dict[str, List[IFCJob]] = defaultdict(list)
     for job in sorted(jobs, key=lambda j: j.size or 0, reverse=True):
@@ -56,6 +58,10 @@ def plan_batches(jobs: Sequence[IFCJob], per_batch: int, max_bytes: int) -> List
         size, stems = 0, set()
         for job in group_jobs:
             stem = Path(job.src_path).stem.lower()  # DocName = stem tells the rows of a batch apart
+            solo = bool(solo_bytes) and (job.size or 0) >= solo_bytes
+            if solo:
+                batches.append([job])
+                continue
             if current and (len(current) >= per_batch or size + (job.size or 0) > max_bytes or stem in stems):
                 batches.append(current)
                 current, size, stems = [], 0, set()
@@ -222,7 +228,8 @@ class IFCPipeline:
     def _process(self, jobs: List[IFCJob], metrics: Dict[str, Any], run_type: str, started_iso: str) -> Tuple[Set[str], List[str]]:
         """Convert the jobs; returns (names converted, names that failed for good)."""
         cfg = self.settings.processing
-        batches = plan_batches(jobs, max(1, cfg.ifcs_per_conversion), cfg.max_batch_mb * 1024 * 1024)
+        batches = plan_batches(jobs, max(1, cfg.ifcs_per_conversion), cfg.max_batch_mb * 1024 * 1024,
+                               cfg.solo_above_mb * 1024 * 1024)
         counts = Counter(submitted=len(jobs), batches=len(batches), succeeded=0, failed=0, retried=0, split=0)
         steps: Counter = Counter()
         succeeded: Set[str] = set()
@@ -296,13 +303,15 @@ class IFCPipeline:
             title = agol.apply_item_prefix(group_id)
             slpk = self.settings.paths.staging_root / f"{title}.slpk"
             gstate = self.state.get_group(group_id)
-            needs = (gstate is None or gstate.version_hash != version or bool(removed.get(group_id))
+            converted = sorted(s.name for s in states if s.name in changed)
+            # A reconverted IFC changes the group even when its file did not (failed before, new .prj, ...).
+            needs = (gstate is None or gstate.version_hash != version or bool(removed.get(group_id)) or bool(converted)
                      or (gstate.slpk_path or "") != (str(slpk) if gstate.slpk_path else "")
                      or (bool(gstate.slpk_path) and not slpk.exists()))
             items.append(GroupWorkItem(
                 group_id=group_id, title=title, slpk_path=slpk,
                 gdb_path=self.settings.paths.group_workspace / f"{group_id}.gdb", version_hash=version,
-                needs_rebuild=needs, changed_ifcs=sorted(s.name for s in states if s.name in changed),
+                needs_rebuild=needs, changed_ifcs=converted,
                 removed_ifcs=sorted(removed.get(group_id, [])),
                 target_item_id=gstate.scene_layer_item_id if gstate else None))
         return items

@@ -58,7 +58,9 @@ class ProcessingConfig:
     # BIMFileToGeodatabase costs ~145 s per call whatever the IFC size; converting several IFCs of a
     # group in one call amortises it (7 IFCs: 334 s instead of 1174 s). 1 restores one call per IFC.
     ifcs_per_conversion: int = 8
-    max_batch_mb: int = 1024
+    max_batch_mb: int = 400
+    # IFCs this big are converted on their own (in parallel with the rest), never batched.
+    solo_above_mb: int = 50
     # A worker still running after this is killed and its IFCs retried / reported.
     worker_timeout_minutes: int = 240
     max_build_workers: int = 1
