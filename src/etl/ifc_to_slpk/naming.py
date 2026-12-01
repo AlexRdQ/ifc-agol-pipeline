@@ -32,6 +32,11 @@ class NamingConfig:
     compound_disciplines: Dict[str, List[str]] = field(default_factory=lambda: {"GEO": ["EXC"], "STR": ["TUN", "BRG"]})
     group_template: str = "{discipline}_{designer}"
     unknown: str = "UNK"
+    # Valid values per token, e.g. {discipline: [ARC, GEO, STR], designer: [AB, CD]}. A file name with a missing
+    # designer/discipline, or a value not listed here, breaks the convention and is reported in the run e-mail.
+    allowed: Dict[str, List[str]] = field(default_factory=dict)
+    # true: leave such IFCs out (their groups empty out and are retired); false: process them anyway.
+    skip_invalid: bool = False
 
     def __post_init__(self) -> None:
         self._regex = re.compile(self.pattern) if self.pattern else None
@@ -45,6 +50,9 @@ class NamingConfig:
             raise ValueError(f"Unknown naming option(s): {', '.join(sorted(unknown_keys))}")
         if "fields" in raw:
             raw["fields"] = {str(k): int(v) for k, v in (raw["fields"] or {}).items()}
+        if "allowed" in raw:  # YAML 1.1 reads NO / YES as booleans
+            raw["allowed"] = {str(k): ["YES" if v is True else "NO" if v is False else str(v) for v in values or []]
+                              for k, values in (raw["allowed"] or {}).items()}
         return cls(**raw)
 
 
@@ -57,6 +65,7 @@ class IFCTokens:
     discipline: str
     sub_discipline: Optional[str] = None
     values: Dict[str, str] = field(default_factory=dict)
+    problem: Optional[str] = None  # why the name breaks the convention, None when it follows it
 
 
 def _extract(stem: str, naming: NamingConfig) -> Dict[str, str]:
@@ -71,6 +80,9 @@ def parse_ifc_name(name: str, naming: Optional[NamingConfig] = None) -> IFCToken
     naming = naming or DEFAULT_NAMING
     stem = PurePath(name).stem if name.lower().endswith(".ifc") else name
     values = _extract(stem, naming)
+    problems = [f"no {token}" for token in ("designer", "discipline") if not values.get(token)]
+    problems += [f"{token} {values[token]!r} not in {sorted(ok)}" for token, ok in naming.allowed.items()
+                 if values.get(token) and values[token] not in ok]
 
     sub = values.get("sub_discipline")
     if sub and naming.sub_discipline_values and sub not in naming.sub_discipline_values:
@@ -85,7 +97,8 @@ def parse_ifc_name(name: str, naming: Optional[NamingConfig] = None) -> IFCToken
         values["sub_discipline"] = sub
     else:
         values.pop("sub_discipline", None)
-    return IFCTokens(designer=designer, discipline=discipline, sub_discipline=sub, values=values)
+    return IFCTokens(designer=designer, discipline=discipline, sub_discipline=sub, values=values,
+                     problem="; ".join(problems) or None)
 
 
 class _Defaulting(dict):

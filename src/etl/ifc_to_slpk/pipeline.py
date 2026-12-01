@@ -140,17 +140,6 @@ class IFCPipeline:
             if extra:
                 Path(extra).unlink(missing_ok=True)
 
-    def ensure_projection_file(self) -> None:
-        """BIMFileToGeodatabase reads the IFC's coordinate system from a .prj next to it."""
-        cfg = self.settings.processing
-        target = self.settings.paths.input_ifc_root / cfg.prj_file_name
-        if cfg.prj_content and not target.exists():
-            try:
-                target.write_text(cfg.prj_content, encoding="utf-8")
-                logger.info("Created projection file %s", target)
-            except OSError as exc:
-                logger.warning("Could not create projection file %s: %s", target, exc)
-
     @contextmanager
     def _stage(self, name: str) -> Iterator[Dict[str, Any]]:
         metrics: Dict[str, Any] = {}
@@ -457,11 +446,16 @@ class IFCPipeline:
                                  started_at.replace(tzinfo=None))
         status = "failed"
         try:
-            self.ensure_projection_file()
             with self._stage("scan") as m:
                 descriptors = self.inventory.scan()
                 removed = self._forget_removed(descriptors)
+                summary.naming_problems = list(self.inventory.naming_problems)
+                if summary.naming_problems:
+                    logger.warning("%s IFC(s) break the naming convention%s: %s", len(summary.naming_problems),
+                                   " and were skipped" if cfg.naming.skip_invalid else "",
+                                   "; ".join(f"{n} ({why})" for n, why in summary.naming_problems))
                 m.update(ifcs_found=len(descriptors), ifcs_total=self.inventory.last_source_total or len(descriptors),
+                         naming_invalid=len(summary.naming_problems),
                          group_candidates=len({d.group_id for d in descriptors}),
                          ifcs_removed=sum(map(len, removed.values())))
             with self._stage("plan-jobs") as m:

@@ -57,6 +57,8 @@ class IFCInventory:
         # Number of candidate IFCs before filtering, for KPI reporting.
         self.last_source_total: int = 0
         self.last_selection_fingerprint: Optional[str] = None
+        # (IFC name, problem) for file names that break the naming convention, for the run e-mail.
+        self.naming_problems: List[tuple] = []
 
     def _load_hash_cache(self) -> Dict[str, Dict[str, float]]:
         if not self.hash_cache_path.exists():
@@ -114,9 +116,13 @@ class IFCInventory:
         self._hash_cache[key] = {"mtime": stat_result.st_mtime, "hash": file_hash}
         return file_hash
 
-    def _make_descriptor(self, path: Path, name: str, stat_result, file_hash: str) -> IFCDescriptor:
+    def _make_descriptor(self, path: Path, name: str, stat_result, file_hash: str) -> Optional[IFCDescriptor]:
         naming = self.settings.naming
         tokens = parse_ifc_name(name, naming)
+        if tokens.problem:
+            self.naming_problems.append((name, tokens.problem))
+            if naming.skip_invalid:
+                return None
         return IFCDescriptor(
             path=path,
             name=name,
@@ -129,6 +135,7 @@ class IFCInventory:
         )
 
     def scan(self) -> List[IFCDescriptor]:
+        self.naming_problems = []
         selection = self.settings.selection
         manifest_path = self.settings.paths.selection_manifest
         if selection.enabled and manifest_path:
@@ -211,7 +218,9 @@ class IFCInventory:
                 logger.warning("Selection entry %s is not readable at %s: %s", name, path, exc)
                 continue
             file_hash = self._resolve_hash(path, stat_result, upstream_digest=entry.get("sha256"))
-            descriptors.append(self._make_descriptor(path, name, stat_result, file_hash))
+            descriptor = self._make_descriptor(path, name, stat_result, file_hash)
+            if descriptor:
+                descriptors.append(descriptor)
 
         if unreadable:
             logger.error("Selection manifest: %s entr(ies) could not be read from this host", unreadable)
@@ -235,7 +244,9 @@ class IFCInventory:
                 continue
             stat_result = path.stat()
             file_hash = self._resolve_hash(path, stat_result)
-            descriptors.append(self._make_descriptor(path, name, stat_result, file_hash))
+            descriptor = self._make_descriptor(path, name, stat_result, file_hash)
+            if descriptor:
+                descriptors.append(descriptor)
 
         self._persist_cache()
         return descriptors

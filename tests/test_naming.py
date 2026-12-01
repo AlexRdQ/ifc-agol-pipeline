@@ -56,3 +56,30 @@ def test_extension_is_not_part_of_the_last_token():
 def test_sub_discipline_is_only_kept_when_known():
     assert parse_ifc_name("PRJ_AC_03_3DM_STR_BRG_x.ifc").sub_discipline == "BRG"
     assert parse_ifc_name("PRJ_AC_03_3DM_STR_SDR_x.ifc").sub_discipline is None
+
+
+def test_naming_problems_are_reported():
+    from etl.ifc_to_slpk.naming import NamingConfig
+
+    naming = NamingConfig.from_dict({"allowed": {"discipline": ["STR", "GEO"], "designer": ["AC", False]}})
+    assert naming.allowed["designer"] == ["AC", "NO"]  # YAML boolean back to a code
+    assert parse_ifc_name("PRJ_AC_03_3DM_STR_BRG_010202_Bridge.ifc", naming).problem is None
+    swapped = parse_ifc_name("PRJ_DE_05_TWS_3DM_GSS_030807_Wall.ifc", naming)
+    assert "discipline '3DM'" in swapped.problem and "designer 'DE'" in swapped.problem
+    assert parse_ifc_name("Short.ifc", naming).problem.startswith("no designer")
+    assert parse_ifc_name("Short.ifc").problem == "no designer; no discipline"  # missing tokens, no allow-list
+
+
+def test_inventory_skips_invalid_names_when_configured(settings, monkeypatch, tmp_path):
+    from etl.ifc_to_slpk.inventory import IFCInventory
+    from etl.ifc_to_slpk.naming import NamingConfig
+
+    root = tmp_path / "in"
+    root.mkdir()
+    (root / "PRJ_CN_08_3DM_STR_SDR_151303_Portal.ifc").write_bytes(b"x")
+    (root / "PRJ_DE_05_TWS_3DM_GSS_030807_Wall.ifc").write_bytes(b"y")
+    monkeypatch.setattr(settings.paths, "input_ifc_root", root)
+    monkeypatch.setattr(settings, "naming", NamingConfig(allowed={"discipline": ["STR"]}, skip_invalid=True))
+    inventory = IFCInventory()
+    assert [d.name for d in inventory.scan()] == ["PRJ_CN_08_3DM_STR_SDR_151303_Portal.ifc"]
+    assert [n for n, _ in inventory.naming_problems] == ["PRJ_DE_05_TWS_3DM_GSS_030807_Wall.ifc"]

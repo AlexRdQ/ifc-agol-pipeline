@@ -31,6 +31,7 @@ class RunSummary:
     failed_ifcs: Sequence[str] = ()
     published: List[Tuple[str, str, str, float]] = field(default_factory=list)  # (title, item id, status, seconds)
     publish_errors: List[str] = field(default_factory=list)
+    naming_problems: List[Tuple[str, str]] = field(default_factory=list)  # (IFC name, why)
     portal_url: str = "https://www.arcgis.com"
     max_list_items: int = 10
 
@@ -69,7 +70,8 @@ class RunSummary:
         published = [f"{title} ({status}, {format_duration(secs)}) {self.portal_url}/home/item.html?id={item_id}"
                      for title, item_id, status, secs in self.published]
         lists = [("Published layers", published), ("Publish failures", list(self.publish_errors)),
-                 ("Failed IFCs", list(self.failed_ifcs))]
+                 ("Failed IFCs", list(self.failed_ifcs)),
+                 ("IFCs not following the naming convention", [f"{n}: {why}" for n, why in self.naming_problems])]
         return [(title, items) for title, items in lists if items]
 
     def plain(self) -> str:

@@ -1,0 +1,23 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you got. Paste the relevant lines of the run log (remove paths, names and credentials).
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "pipeline 4.0.0, ArcGIS Pro 3.x, arcgis API 2.x, Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Stage
+      options: [scan, process (conversion), build (SLPK), publish (ArcGIS Online), verify, scheduler wrapper / alerts, other]

@@ -138,5 +138,3 @@ All processes append to the same run log; every line carries the run id and mode
 ## Known limitations
 - `BIMFileToGeodatabase` is still most of the conversion time; batching amortises its fixed cost,
   antivirus exclusions for the working folder and ArcGIS Pro's temp folders help with the rest.
-- In selection-manifest mode the IFCs live outside `input_ifc_root`, so the `.prj` written there does
-  not sit next to them; rely on georeferenced IFCs or `target_wkid`.

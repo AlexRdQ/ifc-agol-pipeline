@@ -32,6 +32,12 @@ naming:
   compound_disciplines: {GEO: [EXC], STR: [TUN, BRG]}  # STR + BRG -> discipline STR_BRG
   group_template: "{discipline}_{designer}"    # any token, plus {stem} and {parent}
   unknown: UNK
+  # Valid token values; names that break the convention are listed in the run e-mail
+  # (and left out when skip_invalid is true, so a mis-named file never creates a stray layer).
+  allowed:
+    discipline: [ARC, GEO, ROA, STR]
+    designer: [AC, BX, CN]
+  skip_invalid: false
   # Regex alternative (takes precedence over separator/fields):
   # pattern: '^(?P<project>[A-Z0-9]+)-(?P<discipline>[A-Z]{3})-(?P<designer>[A-Z]+)'
 
@@ -48,7 +54,8 @@ processing:
   target_wkid: 25833          # output spatial reference (ETRS89 / UTM 33N in the example)
   keep_coded_fields: true     # keep classification attributes matching coded_field_pattern
   coded_field_pattern: '^[A-Z]{3}[-_][A-Z]\d{2}'
-  # Native IFC coordinate system, written as <input_ifc_root>/esri_CAD.prj when missing.
+  # Native IFC coordinate system: every batch is converted from a local copy with this .prj beside it.
+  expected_extent: []        # [xmin, ymin, xmax, ymax] in target_wkid; conversions landing outside fail
   prj_file_name: esri_CAD.prj
   prj_content: |
     PROJCS["ETRS_1989_NTM_Zone_5",

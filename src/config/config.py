@@ -69,8 +69,12 @@ class ProcessingConfig:
     # Attribute names kept when keep_coded_fields is on (project classification codes such as
     # "ABC-X12 Description"). Matched against the upper-cased field name.
     coded_field_pattern: str = r"^[A-Z]{3}[-_][A-Z]\d{2}"
+    # The IFCs' native coordinate system. When set, every batch is copied to a local folder with this .prj
+    # beside it before conversion (BIMFileToGeodatabase reads the CRS from there).
     prj_file_name: str = "esri_CAD.prj"
     prj_content: str = ""
+    # [xmin, ymin, xmax, ymax] in target_wkid: a conversion landing outside fails instead of being published.
+    expected_extent: List[float] = field(default_factory=list)
 
 
 @dataclass

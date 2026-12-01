@@ -21,6 +21,8 @@
 - Wrapper: `-Schedule` removed (the weekly re-upload checklist is gone).
 
 ### Added
+- `naming.allowed` / `naming.skip_invalid`: IFCs whose names break the convention are listed in the run
+  e-mail and, optionally, left out (their stray groups empty out and their layers are retired).
 - `publishing.agol.link_new_layers_to`: new layers are added to the listed web scenes next to their
   discipline; `admin.py link` does the same for layers no web scene uses. A stored layer whose title
   differs from the group's is never overwritten (a fuzzy match once replaced another group's layer).
@@ -56,6 +58,9 @@
 - The publish worker cap of 3 is now just the default of `publishing.max_publish_workers`.
 
 ### Fixed
+- IFCs read from folders without `esri_CAD.prj` (every manifest folder) were converted unprojected and
+  published thousands of km away (283 of 1,570 in production). Each batch is now converted from a local
+  copy with the .prj beside it; `processing.expected_extent` fails conversions that land elsewhere.
 - A failed conversion deleted the IFC's previous cache, so the IFC vanished from its layer; caches are
   now written to a new path per content and the old one is kept until the new one succeeds.
 - Replaced and removed caches are deleted (they used to accumulate).
