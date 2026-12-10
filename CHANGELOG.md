@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1.1 (2026-12)
+
+### Fixed
+- With `selection.attribute_fields` set, every group build failed (`ERROR 000539: NameError: name 'null'
+  is not defined`): the CalculateFields code block was written as JSON instead of a Python literal.
+
 ## 4.1.0 (2026-12) — data integrity and web scenes
 
 Found while checking a production bridge model that looked incomplete; each fix has a regression test.
