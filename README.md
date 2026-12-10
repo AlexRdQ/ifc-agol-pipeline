@@ -133,7 +133,7 @@ ruff check .
 ```
 
 CI runs the same on every push. Contributor notes (human or AI) are in [CLAUDE.md](CLAUDE.md) and
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md); please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Sponsor
 
