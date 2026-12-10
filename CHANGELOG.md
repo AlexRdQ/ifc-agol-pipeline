@@ -29,7 +29,6 @@ Found while checking a production bridge model that looked incomplete; each fix 
   published thousands of km away (283 of 1,570 in production). Each batch is now converted from a local
   copy with the .prj beside it; `processing.expected_extent` fails conversions that land elsewhere.
 - A group was not rebuilt when one of its IFCs was reconverted without a file change.
-- `BIMFileToGeodatabase` coordinates outside `processing.expected_extent` now fail the batch.
 
 ## 4.0.0 (2026-12) — reusable, faster, self-monitoring
 

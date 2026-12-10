@@ -17,7 +17,6 @@ the columns of the first IFC of each group.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -176,7 +175,7 @@ def _check_rows(path: str, expected: int, step: str) -> None:
 def attribute_expressions(attributes: Dict[str, Dict[str, Optional[str]]]) -> Tuple[List[List[str]], str]:
     """CalculateFields expressions + code block that set per-IFC manifest attributes by FileName. Pure."""
     names = sorted({f for values in attributes.values() for f in values})
-    code = f"A = {json.dumps(attributes)}\ndef _a(n, f):\n    return (A.get(n) or {{}}).get(f)"
+    code = f"A = {attributes!r}\ndef _a(n, f):\n    return (A.get(n) or {{}}).get(f)"
     return [[name, f"_a(!{IFC_KEY_FIELD}!, {name!r})"] for name in names], code
 
 

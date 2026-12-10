@@ -86,9 +86,9 @@ def test_conflicting_fields_detects_mixed_types():
 def test_attribute_expressions_look_up_by_file_name():
     from etl.ifc_to_slpk.group_builder import attribute_expressions
 
-    attrs = {"a.ifc": {"Lifecycle": "as_built_approved", "ForcedException": "true"}, "b.ifc": {"Lifecycle": "design"}}
+    attrs = {"a.ifc": {"Lifecycle": "as_built_approved", "ForcedException": "true"}, "b.ifc": {"Lifecycle": "design", "AconexRevision": None}}
     expressions, code = attribute_expressions(attrs)
-    assert expressions == [["ForcedException", "_a(!FileName!, 'ForcedException')"], ["Lifecycle", "_a(!FileName!, 'Lifecycle')"]]
+    assert expressions[1:] == [["ForcedException", "_a(!FileName!, 'ForcedException')"], ["Lifecycle", "_a(!FileName!, 'Lifecycle')"]]
     scope = {}
     exec(code, scope)
     assert scope["_a"]("a.ifc", "Lifecycle") == "as_built_approved"
