@@ -11,6 +11,8 @@
 - A badly georeferenced IFC converted together with good ones passed the extent check (the batch
   overlapped the project area) and was published far away. Rows outside `processing.expected_extent`
   are now dropped per IFC and listed in the run e-mail; only a batch lying entirely outside still fails.
+- Incremental group updates now recalculate the stored extent: deleted rows kept enlarging it, so
+  "zoom to layer" could land far from the project.
 
 ## 4.1.1 (2026-12)
 

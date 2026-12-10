@@ -300,6 +300,8 @@ def build_group_multipatch(
     count = int(arcpy.management.GetCount(merged_path).getOutput(0))
     if count and attributes:
         stamp_attributes(merged_path, attributes)
+    if count and not full_rebuild:  # deletes never shrink the stored extent ("zoom to layer" went far away)
+        arcpy.management.RecalculateFeatureClassExtent(merged_path)
     if count == 0:
         logger.info("Merged dataset for group %s is empty; deleting it", group_id)
         arcpy.management.Delete(merged_path)

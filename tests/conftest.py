@@ -41,7 +41,8 @@ if os.environ.get("PIPELINE_TESTS_REAL_ARCPY") != "1" and "arcpy" not in sys.mod
     import re as _re
 
     _tools = {("management", t) for t in ("Merge", "Append", "AddFields", "Delete", "DeleteFeatures", "MakeFeatureLayer",
-                                           "DefineProjection", "CreateFileGDB", "SelectLayerByAttribute", "GetCount")}
+                                           "DefineProjection", "CreateFileGDB", "SelectLayerByAttribute", "GetCount", "RecalculateFeatureClassExtent",
+                                           "CopyFeatures")}
     for _source in list((ROOT / "src").rglob("*.py")) + list((ROOT / "tests").rglob("*.py")):
         _tools |= set(_re.findall(r"arcpy\.(management|conversion|ddd|da)\.(\w+)", _source.read_text(encoding="utf-8")))
     for _ns, _tool in _tools:
