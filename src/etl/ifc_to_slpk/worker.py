@@ -75,6 +75,31 @@ def check_extent(gdb: Path, expected: List[float]) -> None:
                                f"processing.expected_extent {expected} (missing or wrong .prj?)")
 
 
+def drop_misplaced(arcpy: Any, gdb: Path, dataset: str, expected: List[float]) -> Dict[str, int]:
+    """Delete rows whose centre lies outside ``[xmin, ymin, xmax, ymax]``; return {IFC name: rows dropped}.
+
+    A badly georeferenced IFC converted in a batch with good ones leaves the batch extent inside the project
+    area, so ``check_extent`` cannot see it; its rows would be published thousands of km away."""
+    xmin, ymin, xmax, ymax = expected
+    dropped: Dict[str, int] = {}
+    root = str(gdb / dataset)
+    arcpy.env.workspace = root
+    try:
+        feature_classes = arcpy.ListFeatureClasses() or []
+    finally:
+        arcpy.env.workspace = None
+    for feature_class in feature_classes:
+        path = f"{root}/{feature_class}"
+        if "FileName" not in {f.name for f in arcpy.ListFields(path)}:
+            continue
+        with arcpy.da.UpdateCursor(path, ["FileName", "SHAPE@XY"]) as cursor:
+            for name, (x, y) in cursor:
+                if x is None or not (xmin <= x <= xmax and ymin <= y <= ymax):
+                    cursor.deleteRow()
+                    dropped[name or "?"] = dropped.get(name or "?", 0) + 1
+    return dropped
+
+
 def process_batch(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Convert ``payload["jobs"]`` (IFCs of one group) into ``payload["cache_gdb_path"]``."""
     settings = get_settings()
@@ -112,7 +137,7 @@ def process_batch(payload: Dict[str, Any]) -> Dict[str, Any]:
         arcpy.conversion.BIMFileToGeodatabase(sources, str(gdb), cfg.dataset_name,
                                               arcpy.SpatialReference(cfg.target_wkid) if cfg.target_wkid > 0 else None)
         timings["convert"] = time.perf_counter() - t
-        if cfg.expected_extent:
+        if cfg.expected_extent and len(jobs) > 1:  # a whole batch outside = missing .prj: fail, retry one by one
             step = "check-extent"
             check_extent(gdb, cfg.expected_extent)
 
@@ -123,6 +148,12 @@ def process_batch(payload: Dict[str, Any]) -> Dict[str, Any]:
             run_id=payload.get("run_id"), run_type=payload.get("run_type"), run_started_at=payload.get("run_started_at"),
         )
         timings.update(report.timings)
+        if cfg.expected_extent:
+            step = "drop-misplaced"
+            result["misplaced"] = drop_misplaced(arcpy, gdb, cfg.dataset_name, cfg.expected_extent)
+            if result["misplaced"]:
+                logger.warning("Rows outside processing.expected_extent dropped (IFC badly georeferenced?): %s",
+                               result["misplaced"])
         logger.info("Processed %s IFC(s) in %.0fs (convert %.0fs; %s/%s feature classes kept, %s denylisted rows): %s",
                     len(jobs), time.perf_counter() - started, timings["convert"], report.feature_classes_kept,
                     report.feature_classes_in, report.denylist_deleted_rows, ", ".join(names))

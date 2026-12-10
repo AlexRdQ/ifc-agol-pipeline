@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.1.2 (2026-12)
+
+### Fixed
+- Rows from a shared batch cache (an IFC of the batch was reconverted elsewhere) lost their `FileName` in
+  full group rebuilds: `Merge` does not apply field mappings to filtered layer inputs. Those layers are now
+  copied to temporary feature classes first, and every build fails if a row has no `FileName` (5,740
+  rows in 3 production groups had no IFC, hence no manifest attributes and no incremental updates).
+- Temporary layer names could collide when a reused build process built a second group.
+- A badly georeferenced IFC converted together with good ones passed the extent check (the batch
+  overlapped the project area) and was published far away. Rows outside `processing.expected_extent`
+  are now dropped per IFC and listed in the run e-mail; only a batch lying entirely outside still fails.
+
 ## 4.1.1 (2026-12)
 
 ### Fixed

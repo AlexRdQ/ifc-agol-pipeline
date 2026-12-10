@@ -18,6 +18,7 @@ the columns of the first IFC of each group.
 from __future__ import annotations
 
 import os
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -38,6 +39,11 @@ _FIELD_TYPES = {"String": "TEXT", "Integer": "LONG", "SmallInteger": "SHORT", "D
 
 def _state_attr(state: Any, attr: str) -> Optional[str]:
     return state.get(attr) if isinstance(state, dict) else getattr(state, attr, None)
+
+
+def _layer_name(prefix: str) -> str:
+    """Unique per call: build processes are reused, and layer names live as long as the process."""
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
 def _collect_multipatch_sources(ifc_states: Iterable[Any], dataset_name: str) -> List[Tuple[str, List[str]]]:
@@ -65,7 +71,7 @@ def _collect_multipatch_sources(ifc_states: Iterable[Any], dataset_name: str) ->
                 continue
             path = os.path.join(dataset_path, feature_class)
             if stale:
-                layer = f"src_{len(sources)}_{os.getpid()}"
+                layer = _layer_name("src")
                 arcpy.management.MakeFeatureLayer(path, layer, " OR ".join(in_clauses(IFC_KEY_FIELD, names)))
                 path = layer
             sources.append((path, names))
@@ -163,6 +169,34 @@ def _merge(sources: Sequence[str], out: str) -> None:
     expected = sum(_count(p) for p in sources)
     arcpy.management.Merge(list(sources), out, mappings)
     _check_rows(out, expected, "Merge")
+    _check_keys(out)
+
+
+def _materialise_layers(sources: Sequence[str], gdb: str) -> Tuple[List[str], List[str]]:
+    """Copy filtered layers to temporary feature classes in ``gdb``: Merge does not apply its field mappings to
+    layer inputs (their rows lost ``FileName``). Returns (paths, temporaries to delete)."""
+    paths, temporaries = [], []
+    for i, source in enumerate(sources):
+        if arcpy.Exists(source) and arcpy.Describe(source).dataType == "FeatureLayer":
+            copy = os.path.join(gdb, _layer_name("tmp_src"))
+            arcpy.management.CopyFeatures(source, copy)
+            paths.append(copy)
+            temporaries.append(copy)
+        else:
+            paths.append(source)
+    return paths, temporaries
+
+
+def _check_keys(path: str) -> None:
+    """Every row must carry the IFC it came from: incremental updates and attributes are keyed on it."""
+    layer = _layer_name("nokey")
+    arcpy.management.MakeFeatureLayer(path, layer, f"{IFC_KEY_FIELD} IS NULL OR {IFC_KEY_FIELD} = ''")
+    try:
+        missing = int(arcpy.management.GetCount(layer).getOutput(0))
+    finally:
+        arcpy.management.Delete(layer)
+    if missing:
+        raise RuntimeError(f"{missing} row(s) of {os.path.basename(path)} have no {IFC_KEY_FIELD}; not publishing")
 
 
 def _check_rows(path: str, expected: int, step: str) -> None:
@@ -231,7 +265,12 @@ def build_group_multipatch(
             logger.warning("No multipatch sources available for group %s", group_id)
             return None
         logger.info("Building %s from %s feature class(es) in one Merge", os.path.basename(merged_path), len(sources))
-        _merge([path for path, _ in sources], merged_path)
+        paths, temporaries = _materialise_layers([path for path, _ in sources], str(group_gdb))
+        try:
+            _merge(paths, merged_path)
+        finally:
+            for temporary in temporaries:
+                arcpy.management.Delete(temporary)
     else:
         deleted = _delete_ifc_rows(merged_path, sorted(changed | removed))
         before = _count(merged_path)
@@ -239,7 +278,7 @@ def build_group_multipatch(
         for path, names in sources:
             hit = sorted(changed & set(names))
             if hit and len(hit) < len(names):  # never re-append the unchanged IFCs of a shared cache
-                layer = f"new_{len(new_sources)}_{os.getpid()}"
+                layer = _layer_name("new")
                 arcpy.management.MakeFeatureLayer(path, layer, " OR ".join(in_clauses(IFC_KEY_FIELD, hit)))
                 path = layer
             if hit:
@@ -249,11 +288,15 @@ def build_group_multipatch(
             expected = before + sum(_count(p) for p in new_sources)
             arcpy.management.Append(new_sources, merged_path, "NO_TEST")
             _check_rows(merged_path, expected, "Append")
+            _check_keys(merged_path)
         logger.info(
             "Updated %s: -%s row(s) of %s IFC(s), +%s source(s) in one Append, %s new column(s)",
             os.path.basename(merged_path), deleted, len(changed | removed), len(new_sources), added_fields,
         )
 
+    for layer in [path for path, _ in sources] + (new_sources if not full_rebuild else []):
+        if not os.path.isabs(layer) and arcpy.Exists(layer):  # in-process filter layers, not datasets
+            arcpy.management.Delete(layer)
     count = int(arcpy.management.GetCount(merged_path).getOutput(0))
     if count and attributes:
         stamp_attributes(merged_path, attributes)

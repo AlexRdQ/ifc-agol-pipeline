@@ -23,6 +23,7 @@ def fake_arcpy(monkeypatch, tmp_path):
         calls[name] = mock
     monkeypatch.setattr(arcpy.management, "GetCount", MagicMock(return_value=SimpleNamespace(getOutput=lambda i: "5")))
     monkeypatch.setattr(group_builder, "_check_rows", lambda path, expected, step: None)
+    monkeypatch.setattr(group_builder, "_check_keys", lambda path: None)
     monkeypatch.setattr(group_builder, "_collect_multipatch_sources",
                         lambda states, dataset: [(f"C:/c/{s['name']}.gdb/D/Walls", [s["name"]]) for s in states])
     return calls
@@ -93,3 +94,18 @@ def test_attribute_expressions_look_up_by_file_name():
     exec(code, scope)
     assert scope["_a"]("a.ifc", "Lifecycle") == "as_built_approved"
     assert scope["_a"]("b.ifc", "ForcedException") is None and scope["_a"]("zz.ifc", "Lifecycle") is None
+
+
+def test_filtered_layers_are_copied_before_merge(monkeypatch):
+    """Merge ignores its field mappings for layer inputs (rows lost FileName); layers become feature classes."""
+    from types import SimpleNamespace
+
+    from etl.ifc_to_slpk import group_builder as gb
+
+    copied = []
+    monkeypatch.setattr(gb.arcpy, "Exists", lambda p: True)
+    monkeypatch.setattr(gb.arcpy, "Describe", lambda p: SimpleNamespace(dataType="FeatureLayer" if p.startswith("src_") else "FeatureClass"))
+    monkeypatch.setattr(gb.arcpy.management, "CopyFeatures", lambda src, dst: copied.append((src, dst)))
+    paths, temporaries = gb._materialise_layers(["C:/a.gdb/fc", "src_1"], "C:/g.gdb")
+    assert paths[0] == "C:/a.gdb/fc" and paths[1] == temporaries[0] and copied == [("src_1", temporaries[0])]
+    assert gb._layer_name("src") != gb._layer_name("src")

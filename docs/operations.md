@@ -102,6 +102,7 @@ python scripts\perf\analyze_run_logs.py --logs-dir D:\ifc_pipeline\logs --last 3
 | `ConfigError: Unknown option(s) in 'processing': ...` | typo or an option from a newer/older version; the message lists the valid keys. |
 | `FileNotFoundError: filters.denylist_rules_file ...` | the configured rules file is missing. Create it or set the option to `null`. Running without it would publish unfiltered models. |
 | IFC keeps failing | a failed batch is retried IFC by IFC; an IFC failing `retry_limit + 1` times is parked in the exclude file with its hash and retried when the file changes (`admin.py retry --failed-ifcs` retries now). Meanwhile the layer keeps the previous version of that IFC. |
+| E-mail lists "IFCs with elements outside the project area" | the IFC's georeference is wrong (local coordinates or another CRS); its elements outside `processing.expected_extent` are not published. Ask the author to fix the model; the next version is converted automatically. |
 | Publish failed for a group | the previous layer stays live and dependents are rolled back; the next run publishes it again (`admin.py publish <group>` does it now). |
 | Duplicate layers / orphans in the verification | `admin.py verify`, then `admin.py consolidate --apply` (every publish also removes older same-titled layers). An orphan is a layer no web map/scene uses. |
 | No summary e-mail | `notifications.sender_password_env` must name a variable present in `.env`; test with `python scripts\scheduler\notify.py --subject test --body test --dry-run`. |

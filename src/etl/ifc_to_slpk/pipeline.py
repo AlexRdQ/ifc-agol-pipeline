@@ -120,6 +120,7 @@ class IFCPipeline:
         self.stage_metrics: Dict[str, Dict[str, Any]] = {}
         self.run_id = ""
         self._attributes: Dict[str, Dict[str, Any]] = {}  # IFC name -> manifest attributes, from the scan
+        self._misplaced: Dict[str, int] = {}  # IFC name -> rows dropped for lying outside the project extent
 
     @property
     def publisher(self):
@@ -268,6 +269,7 @@ class IFCPipeline:
                             if previous and previous.gdb_path and previous.gdb_path != result["cache_gdb_path"]:
                                 self._release_cache(previous.gdb_path)
                             succeeded.add(job.name)
+                        self._misplaced.update(result.get("misplaced") or {})
                         steps.update({k: float(v) for k, v in (result.get("timings") or {}).items()})
                         steps["ifcs"] += len(batch)
                         continue
@@ -507,6 +509,7 @@ class IFCPipeline:
             with self._stage("process-ifcs") as m:
                 if process_ifcs:
                     changed, summary.failed_ifcs = self._process(jobs, m, run_type, started_iso)
+                    summary.misplaced = sorted(self._misplaced.items())
                 else:
                     m["skipped"] = len(jobs)
             with self._stage("assemble") as m:

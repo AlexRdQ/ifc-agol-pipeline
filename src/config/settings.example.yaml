@@ -59,7 +59,8 @@ processing:
   keep_coded_fields: true     # keep classification attributes matching coded_field_pattern
   coded_field_pattern: '^[A-Z]{3}[-_][A-Z]\d{2}'
   # Native IFC coordinate system: every batch is converted from a local copy with this .prj beside it.
-  expected_extent: []        # [xmin, ymin, xmax, ymax] in target_wkid; conversions landing outside fail
+  expected_extent: []        # [xmin, ymin, xmax, ymax] in target_wkid; elements outside are dropped and reported
+                             # per IFC (bad georeference); a batch lying entirely outside fails (missing .prj)
   prj_file_name: esri_CAD.prj
   prj_content: |
     PROJCS["ETRS_1989_NTM_Zone_5",
