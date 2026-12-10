@@ -224,6 +224,12 @@ class SelectionConfig:
     # Manifest entries are not deduplicated upstream: the same file_name can
     # appear at several version_number values. Keep only the highest.
     dedupe_by_version: bool = True
+    # Manifest keys copied onto every element of the IFC as layer attributes: {manifest key: field name},
+    # e.g. {lifecycle: Lifecycle}. A change in any of them rebuilds and republishes the group.
+    attribute_fields: Dict[str, str] = field(default_factory=dict)
+    # Refuse a run that would remove more than this share of the known IFCs at once (an empty or
+    # truncated manifest would otherwise retire every layer).
+    max_removed_fraction: float = 0.1
 
     def remap_host(self, unc_path: str) -> str:
         if not unc_path.startswith("\\\\"):

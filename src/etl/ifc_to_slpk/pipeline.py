@@ -101,7 +101,7 @@ def _build_group_task(payload: Dict[str, Any]) -> Dict[str, Any]:
     slpk = Path(payload["slpk_path"])
     merged = build_group_multipatch(payload["group_id"], payload["states"], settings,
                                     changed_ifcs=payload["changed"], removed_ifcs=payload["removed"],
-                                    group_gdb_override=Path(payload["gdb_path"]))
+                                    group_gdb_override=Path(payload["gdb_path"]), attributes=payload.get("attributes"))
     if not merged:
         slpk.unlink(missing_ok=True)
         return {"status": "empty"}
@@ -119,6 +119,7 @@ class IFCPipeline:
         self.stage_seconds: Dict[str, float] = {}
         self.stage_metrics: Dict[str, Dict[str, Any]] = {}
         self.run_id = ""
+        self._attributes: Dict[str, Dict[str, Any]] = {}  # IFC name -> manifest attributes, from the scan
 
     @property
     def publisher(self):
@@ -166,6 +167,13 @@ class IFCPipeline:
     def _forget_removed(self, descriptors: Sequence[IFCDescriptor]) -> Dict[str, List[str]]:
         """Drop state of IFCs no longer in the source; returns {group: [names]} to remove from layers."""
         current = {d.name for d in descriptors}
+        known = list(self.state.iter_ifcs())
+        leaving = [s for s in known if s.name not in current]
+        limit = self.settings.selection.max_removed_fraction
+        if known and len(leaving) > max(1, limit * len(known)):
+            raise RuntimeError(f"{len(leaving)} of {len(known)} IFCs would be removed from ArcGIS Online in one run "
+                               f"(limit {limit:.0%} = selection.max_removed_fraction): check the source/manifest; "
+                               f"nothing was removed")
         removed: Dict[str, List[str]] = defaultdict(list)
         for state in self.state.iter_ifcs():
             if state.name not in current:
@@ -303,6 +311,9 @@ class IFCPipeline:
             if not states and not removed.get(group_id):
                 continue
             version = combine_hashes(*sorted(s.file_hash for s in states))
+            if self.settings.selection.attribute_fields:  # manifest attributes are part of the published content
+                version = combine_hashes(version, json.dumps({s.name: self._attributes.get(s.name) for s in states},
+                                                             sort_keys=True))
             title = agol.apply_item_prefix(group_id)
             slpk = self.settings.paths.staging_root / f"{title}.slpk"
             gstate = self.state.get_group(group_id)
@@ -329,7 +340,9 @@ class IFCPipeline:
             states = [{"name": s.name, "gdb_path": s.gdb_path} for s in self.state.iter_ifcs(item.group_id) if s.gdb_path]
             payloads[item.group_id] = {"group_id": item.group_id, "states": states, "changed": item.changed_ifcs,
                                        "removed": item.removed_ifcs, "slpk_path": str(item.slpk_path),
-                                       "gdb_path": str(item.gdb_path)}
+                                       "gdb_path": str(item.gdb_path),
+                                       "attributes": {s["name"]: self._attributes.get(s["name"]) or {} for s in states}
+                                       if self.settings.selection.attribute_fields else None}
         order = sorted(todo, key=lambda i: len(payloads[i.group_id]["states"]), reverse=True)  # biggest first
         workers = max(1, min(self.settings.processing.max_build_workers, len(order)))
         logger.info("Building %s group(s) with %s worker(s)", len(order), workers)
@@ -477,6 +490,7 @@ class IFCPipeline:
         try:
             with self._stage("scan") as m:
                 descriptors = self.inventory.scan()
+                self._attributes = {d.name: d.attributes for d in descriptors}
                 removed = self._forget_removed(descriptors)
                 summary.naming_problems = list(self.inventory.naming_problems)
                 if summary.naming_problems:

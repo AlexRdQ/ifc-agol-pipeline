@@ -81,3 +81,15 @@ def test_conflicting_fields_detects_mixed_types():
 
     assert conflicting_fields([{"GUID": "Double", "NAME": "String"}, {"GUID": "String", "NAME": "String"}, {}]) == {"GUID"}
     assert conflicting_fields([{"A": "Integer"}, {"B": "String"}]) == set()
+
+
+def test_attribute_expressions_look_up_by_file_name():
+    from etl.ifc_to_slpk.group_builder import attribute_expressions
+
+    attrs = {"a.ifc": {"Lifecycle": "as_built_approved", "ForcedException": "true"}, "b.ifc": {"Lifecycle": "design"}}
+    expressions, code = attribute_expressions(attrs)
+    assert expressions == [["ForcedException", "_a(!FileName!, 'ForcedException')"], ["Lifecycle", "_a(!FileName!, 'Lifecycle')"]]
+    scope = {}
+    exec(code, scope)
+    assert scope["_a"]("a.ifc", "Lifecycle") == "as_built_approved"
+    assert scope["_a"]("b.ifc", "ForcedException") is None and scope["_a"]("zz.ifc", "Lifecycle") is None

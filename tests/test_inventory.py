@@ -90,3 +90,26 @@ def test_persistent_excludes_round_trip(inventory, settings):
     assert exclude_file.read_text(encoding="utf-8").splitlines()[0].startswith("a.ifc|")  # sorted
     inventory.append_persistent_exclude("c.ifc", "c0ffee")
     assert inventory.load_persistent_excludes()["c.ifc"] == "c0ffee"
+
+
+def test_manifest_attributes_and_unreadable_manifest(settings, monkeypatch, tmp_path):
+    import json
+
+    import pytest
+
+    from etl.ifc_to_slpk.inventory import IFCInventory
+
+    ifc = tmp_path / "PRJ_CN_08_3DM_STR_SDR_151303_Portal.ifc"
+    ifc.write_bytes(b"x")
+    manifest = tmp_path / "selection.json"
+    manifest.write_text(json.dumps({"models": [{"file_name": ifc.name, "unc_path": str(ifc), "lifecycle": "as_built_approved",
+                                                "forced_exception": True, "aconex_revision": None}]}), encoding="utf-8")
+    monkeypatch.setattr(settings.paths, "selection_manifest", manifest)
+    monkeypatch.setattr(settings.selection, "enabled", True)
+    monkeypatch.setattr(settings.selection, "attribute_fields",
+                        {"lifecycle": "Lifecycle", "forced_exception": "ForcedException", "aconex_revision": "AconexRevision"})
+    [d] = IFCInventory().scan()
+    assert d.attributes == {"Lifecycle": "as_built_approved", "ForcedException": "true", "AconexRevision": None}
+    manifest.write_text("{not json", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Could not read selection manifest"):
+        IFCInventory().scan()  # never "no IFCs": that would retire every layer

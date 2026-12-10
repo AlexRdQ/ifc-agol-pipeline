@@ -17,6 +17,7 @@ the columns of the first IFC of each group.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -172,6 +173,26 @@ def _check_rows(path: str, expected: int, step: str) -> None:
                            "dropped (see the geoprocessing warnings); not publishing an incomplete layer")
 
 
+def attribute_expressions(attributes: Dict[str, Dict[str, Optional[str]]]) -> Tuple[List[List[str]], str]:
+    """CalculateFields expressions + code block that set per-IFC manifest attributes by FileName. Pure."""
+    names = sorted({f for values in attributes.values() for f in values})
+    code = f"A = {json.dumps(attributes)}\ndef _a(n, f):\n    return (A.get(n) or {{}}).get(f)"
+    return [[name, f"_a(!{IFC_KEY_FIELD}!, {name!r})"] for name in names], code
+
+
+def stamp_attributes(target_fc: str, attributes: Dict[str, Dict[str, Optional[str]]]) -> None:
+    """Write the manifest attributes (lifecycle, approval...) of every IFC onto its rows: one AddFields for
+    missing columns, one CalculateFields for all of them."""
+    expressions, code = attribute_expressions(attributes)
+    if not expressions:
+        return
+    existing = {f.name.upper() for f in arcpy.ListFields(target_fc)}
+    missing = [[name, "TEXT", "", 255] for name, _ in expressions if name.upper() not in existing]
+    if missing:
+        arcpy.management.AddFields(target_fc, missing)
+    arcpy.management.CalculateFields(target_fc, "PYTHON3", expressions, code)
+
+
 def build_group_multipatch(
     group_id: str,
     ifc_states: Iterable[Any],
@@ -180,6 +201,7 @@ def build_group_multipatch(
     changed_ifcs: Optional[Iterable[str]] = None,
     removed_ifcs: Optional[Iterable[str]] = None,
     group_gdb_override: Optional[Path] = None,
+    attributes: Optional[Dict[str, Dict[str, Optional[str]]]] = None,
 ) -> Optional[str]:
     """Bring ``Merged_<group_id>`` up to date; return its path, or None when the group is empty."""
     settings = settings or get_settings()
@@ -234,6 +256,8 @@ def build_group_multipatch(
         )
 
     count = int(arcpy.management.GetCount(merged_path).getOutput(0))
+    if count and attributes:
+        stamp_attributes(merged_path, attributes)
     if count == 0:
         logger.info("Merged dataset for group %s is empty; deleting it", group_id)
         arcpy.management.Delete(merged_path)

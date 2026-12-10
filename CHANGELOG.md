@@ -21,6 +21,10 @@
 - Wrapper: `-Schedule` removed (the weekly re-upload checklist is gone).
 
 ### Added
+- `selection.attribute_fields`: manifest values (e.g. design / as-built lifecycle, approval references)
+  become layer attributes; a change in them republishes the group. `selection.max_removed_fraction` refuses
+  a run that would remove too many IFCs at once; an unreadable or empty manifest stops the run instead of
+  retiring every layer. The manifest path honours `selection.host_map`.
 - Web scene layout: a new layer goes into its discipline's group (created if missing); pipeline layers
   are kept in alphabetical order; layers outside their siblings' group are reported in the run e-mail
   (`admin.py tidy [--apply]`).

@@ -148,3 +148,11 @@ def test_large_ifcs_are_never_batched():
     jobs = [_job(f"big{i}.ifc", "G", 300) for i in range(3)] + [_job(f"s{i}.ifc", "G", 5) for i in range(4)]
     batches = plan_batches(jobs, per_batch=8, max_bytes=10**6, solo_bytes=50)
     assert sorted(len(b) for b in batches) == [1, 1, 1, 4]  # the three big ones run in parallel
+
+
+def test_mass_removal_is_refused(pipeline, tmp_path):
+    for i in range(20):
+        pipeline.state.upsert_ifc(name=f"x{i}.ifc", group_id="G", file_hash="h", gdb_path=None, status="success")
+    with pytest.raises(RuntimeError, match="would be removed"):
+        pipeline._forget_removed([_descriptor(A, "h1", tmp_path)])
+    assert len(list(pipeline.state.iter_ifcs())) == 20  # nothing removed

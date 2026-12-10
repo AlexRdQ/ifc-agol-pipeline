@@ -21,6 +21,9 @@ selection:
   host_map: {}            # rewrite UNC host names that do not resolve locally, e.g. {build-server: 10.0.0.12}
   require_exists: true    # skip entries the manifest marks as missing
   dedupe_by_version: true # keep the highest version_number when a file name appears twice
+  # Manifest keys copied onto every element as layer attributes (a change rebuilds the group):
+  attribute_fields: {}           # e.g. {lifecycle: Lifecycle, forced_exception: ForcedException}
+  max_removed_fraction: 0.1      # refuse a run that would remove more than 10 % of the IFCs at once
 
 # How file names map to publication groups (one Scene Layer per group).
 # Either `pattern` (regex with named groups) or `separator` + `fields` (token positions).

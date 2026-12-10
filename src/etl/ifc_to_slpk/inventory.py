@@ -5,7 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -37,6 +37,7 @@ class IFCDescriptor:
     group_id: str
     designer: str
     discipline: str
+    attributes: Dict[str, Optional[str]] = field(default_factory=dict)  # manifest values -> layer fields
 
 
 class IFCInventory:
@@ -180,12 +181,15 @@ class IFCInventory:
     def _scan_from_manifest(self, manifest_path: Path) -> List[IFCDescriptor]:
         descriptors: List[IFCDescriptor] = []
         selection = self.settings.selection
+        manifest_path = Path(selection.remap_host(str(manifest_path)))  # same host_map as the IFC paths
         try:
             with manifest_path.open("r", encoding="utf-8") as fh:
                 payload = json.load(fh)
         except Exception as exc:
-            logger.error("Could not read selection manifest %s: %s", manifest_path, exc)
-            return descriptors
+            # Never answer "no IFCs": every layer would be retired as removed.
+            raise RuntimeError(f"Could not read selection manifest {manifest_path}: {exc}") from exc
+        if not isinstance(payload, dict) or not payload.get("models"):
+            raise RuntimeError(f"Selection manifest {manifest_path} lists no models")
 
         models = payload.get("models") or []
         self.last_selection_fingerprint = payload.get("selection_fingerprint")
@@ -220,6 +224,10 @@ class IFCInventory:
             file_hash = self._resolve_hash(path, stat_result, upstream_digest=entry.get("sha256"))
             descriptor = self._make_descriptor(path, name, stat_result, file_hash)
             if descriptor:
+                descriptor.attributes = {
+                    fname: (None if entry.get(key) is None else str(entry.get(key)).lower() if isinstance(entry.get(key), bool)
+                            else str(entry.get(key)))
+                    for key, fname in selection.attribute_fields.items()}
                 descriptors.append(descriptor)
 
         if unreadable:
