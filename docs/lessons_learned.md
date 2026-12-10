@@ -87,6 +87,34 @@ The most expensive bugs never raised an exception:
 Fix: a strict configuration loader (unknown keys are errors, obsolete ones are reported), fail-fast
 on missing inputs, and tests for each of these regressions.
 
+## 4b. Then a bridge span looked empty, and four silent bugs were stacked behind it
+
+A user noticed that the main span of a suspension bridge had no deck, girder or cables in the 3D
+viewer. Nothing had failed: every run had ended "ok". Peeling it back took four fixes, each one
+hidden by the previous:
+
+- **Half the model was 5,500 km away.** `BIMFileToGeodatabase` reads the IFC's coordinate system from
+  a `.prj` file beside it. When the inputs moved to content-addressed folders (`by_sha/ab/<hash>.ifc`),
+  the `.prj` stayed in the old root. Without it the conversion keeps local coordinates, labels them
+  UTM, and the elements land near the equator: 283 of 1,570 IFCs, **187,791 of 385,214 elements**.
+  Nobody saw them missing because nobody looks at the equator. Fix: every batch is converted from a
+  local copy with the `.prj` beside it, and a conversion outside the project extent fails.
+- **`Merge` dropped rows without failing.** The same IFC property was a number in some models and a
+  GUID string in others. `Merge` takes the first source's field type and drops every row that does
+  not fit, with a warning nobody reads (`WARNING 001156`): 18,436 of 43,962 rows of one layer,
+  including the whole steel box girder. Fix: fields with mixed types become text, and every Merge /
+  Append compares rows in with rows out and fails on a mismatch.
+- **Two publishes overwrote each other.** Publishing runs three layers in parallel; two of them
+  re-pointed the same web scene (read JSON, replace ids, write back) at the same moment, and the
+  second write erased the first. Fix: scene read-modify-writes are serialised, with a test that
+  reproduces the race.
+- **Reconverting did not republish.** A group was rebuilt only when its files' hashes changed; files
+  that were reconverted with the right `.prj` had not changed. Fix: a conversion in the run marks
+  its group for rebuild.
+
+**Lesson:** "the run succeeded" is not evidence. Check the output: rows in vs rows out, where the
+features are, what each web scene points at. All three checks are now part of every run.
+
 ## 5. The pipeline was fine; the environment was not
 
 Over three months, the runs that did not happen failed for reasons outside the code:

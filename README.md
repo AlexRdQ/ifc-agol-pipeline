@@ -14,8 +14,8 @@ touching ArcGIS Pro:
 - unattended runs check their own prerequisites, retry what is transient and e-mail a diagnosis when
   they cannot fix something.
 
-It has run nightly in production on a large infrastructure project since 2025 (~1,900 IFCs, 81 GB,
-40 published scene layers). Everything project-specific (paths, file-naming convention, grouping,
+It runs nightly in production on a large infrastructure project (~1,900 IFCs, 81 GB, ~40 published
+scene layers). Everything project-specific (paths, file-naming convention, grouping,
 attribute rules, AGOL folder and titles, recipients) is configuration.
 
 ![IFC to SLPK pipeline overview](docs/diagrams/ifc_to_slpk_pipeline_overview.svg)
@@ -71,6 +71,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\scheduler\run_pipeli
 | keep your classification attributes | `processing.coded_field_pattern`, `simplification.preserve_fields` |
 | your coordinate system | `processing.target_wkid`, `processing.prj_content` |
 | your portal, folder, titles, sharing | `publishing.agol` |
+| reject or report badly named files | `naming.allowed`, `naming.skip_invalid` |
+| add new layers to your web scenes (inside their discipline group), keep a public scene non-queryable | `publishing.agol.link_new_layers_to`, `scenes_without_popups` |
+| read a curated selection (JSON manifest) and carry its fields (e.g. design / as-built) onto the layers | `selection`, `selection.attribute_fields` |
 
 See [docs/configuration.md](docs/configuration.md); every option is in
 [`settings.example.yaml`](src/config/settings.example.yaml). The loader rejects unknown keys, so typos
@@ -82,8 +85,8 @@ fail at start-up instead of being silently ignored.
 2. **process**: changed IFCs of the same group are converted together, one subprocess per batch (`arcpy` is not thread-safe): one `BIMFileToGeodatabase` call, then one post-processing pass (denylist, `FileName` stamp from `DocName`, attribute pruning, geometry repair, small parts). A failed batch is retried IFC by IFC; a failure never removes the previous version of an IFC.
 3. **assemble**: a group's version is the hash of its members' hashes; rebuild only what changed.
 4. **build**: merge the group incrementally (rows keyed on `FileName`) and create the `.slpk`.
-5. **publish**: upload, publish a staging layer, clone metadata/sharing, swap references in dependent web maps/scenes, retire the old layer.
-6. **verify + notify**: folder contents, orphan layers, stale links; status table; summary e-mail.
+5. **publish**: upload, publish a staging layer, clone metadata/sharing, swap references in dependent web maps/scenes, retire the old layer; new layers go into their discipline group in your web scenes.
+6. **verify + notify**: folder contents, orphan layers, stale links, scene layout; status table; summary e-mail. Merges verify their row counts and conversions their extent, so a run never publishes an incomplete or misplaced layer silently.
 
 State lives in a SQLite ledger, so every run mode is idempotent and a failed run resumes where it
 stopped. Details: [docs/architecture.md](docs/architecture.md).

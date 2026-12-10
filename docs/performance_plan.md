@@ -1,8 +1,8 @@
-# Performance and reliability plan â€” IFC to SLPK pipeline
+# Performance and reliability plan — IFC to SLPK pipeline
 
 Measured on 2026-09-02 on the production host (AMD Ryzen 9 3900XT 12C/24T, 64 GB RAM,
 NVMe, 2.5 GbE, ArcGIS Pro 3.7, Trend Micro Apex One) from three real runs plus an instrumented
-single-IFC benchmark (`scripts/perf/bench_one_ifc.py`). Re-run `scripts/perf/analyze_run_logs.py`
+single-IFC benchmark (since replaced by `scripts/perf/bench_worker.py`). Re-run `scripts/perf/analyze_run_logs.py`
 after every change to keep this document honest.
 
 ## 1. Where the time goes
@@ -30,8 +30,8 @@ From the 2026-08-27 log (1574 IFCs):
 | IFC size | n | mean total |
 |---|---|---|
 | < 10 MB | 914 (58 %) | 779 s |
-| 10â€“50 MB | 409 | 832 s |
-| 50â€“200 MB | 183 | 919 s |
+| 10–50 MB | 409 | 832 s |
+| 50–200 MB | 183 | 919 s |
 | > 200 MB | 68 | 1121 s |
 
 A 50 KB IFC takes 681 s; the fastest IFC of all took 345 s. Throughput was a flat ~82 IFCs/hour for
@@ -52,7 +52,7 @@ operations, not computing.
 | reset GDB | 3 | |
 | BIMFileToGeodatabase | 526 | creates **57 feature classes, 55 of them empty** (~300 files) |
 | optimize | 329 | see breakdown below |
-| denylist | 16 | 54 Ã— (SelectLayerByAttribute + GetCount): in-memory, cheap |
+| denylist | 16 | 54 × (SelectLayerByAttribute + GetCount): in-memory, cheap |
 | prune | 35 | one `DeleteField` (37 fields) = one table rewrite |
 | stamp | 19 | 3 `AddField` + 3 `CalculateField` |
 
@@ -70,7 +70,7 @@ Post-processing arcpy calls by cumulative time:
 | `ddd.SimplifyMultipatch` | 1 | 0 s | **tool does not exist in Pro 3.7; silently skipped** |
 
 Conclusion: ~250 of the 329 s of `optimize` are spent deleting 55 empty feature classes one call at a
-time. Calls that create or delete files in the FileGDB cost 2â€“3 s each under the antivirus filter;
+time. Calls that create or delete files in the FileGDB cost 2–3 s each under the antivirus filter;
 in-memory selections cost 0.15 s. The conversion itself creates ~300 files per IFC, which is why it
 costs ~6 min regardless of size.
 
@@ -97,50 +97,50 @@ costs ~6 min regardless of size.
 
 ## 3. Plan
 
-### Phase 0 â€” instrument and run three cheap experiments (1 day)
+### Phase 0 — instrument and run three cheap experiments (1 day)
 - Return per-step timings from the worker (`convert`, `optimize`, `denylist`, `prune`, `stamp`) in the
   result payload and record them in telemetry; add a log line before `Create3DObjectSceneLayerPackage`
   to split merge from packaging time.
 - Experiments on small IFCs, machine idle: (a) `bench_one_ifc.py` alone vs. under load;
-  (b) 12 vs. 19 vs. 24 workers; (c) `BIMFileToGeodatabase` accepts several IFCs per call â€” 10 files in
+  (b) 12 vs. 19 vs. 24 workers; (c) `BIMFileToGeodatabase` accepts several IFCs per call — 10 files in
   one call vs. 10 calls tells whether the conversion cost is per call or per file.
 - Ask IT for Trend Micro exclusions: `paths.working_root`, `%LOCALAPPDATA%\Temp\ArcGISProTemp*`,
   ArcGIS Pro's `python.exe`. Measure before/after with the new telemetry.
 
-### Phase 1 â€” worker post-processing (2â€“3 days) Â· target: 380 s â†’ < 60 s per IFC
+### Phase 1 — worker post-processing (2–3 days) · target: 380 s → < 60 s per IFC
 - Delete empty and blacklisted feature classes with **one multi-value `Delete`**; test emptiness with a
-  `SearchCursor` instead of `GetCount` (110 calls â†’ ~5).
+  `SearchCursor` instead of `GetCount` (110 calls → ~5).
 - Reorder: prune fields first, then denylist, then geometry. Every later rewrite moves ~40 fewer columns
   and fewer rows.
-- One `AddFields` + one `CalculateFields` for `FileName` and the three pipeline fields (9 calls â†’ 2).
+- One `AddFields` + one `CalculateFields` for `FileName` and the three pipeline fields (9 calls → 2).
 - Drop the `SimplifyMultipatch` branch (or replace it) and the `Delete` + `CopyFeatures` dance.
 - `drop_small_features`: use the `SHAPE@AREA`/`SHAPE@` tokens only when needed and skip feature classes
   below a row threshold; 51 s for 6102 rows is Python-side geometry materialisation.
 - Fix the source-field pattern so `DocName` is dropped and the warning noise disappears.
 - Fail fast when a configured denylist file cannot be loaded.
 
-### Phase 2 â€” conversion and concurrency (1â€“2 days, driven by Phase 0)
+### Phase 2 — conversion and concurrency (1–2 days, driven by Phase 0)
 - Apply antivirus exclusions; pick the worker count that maximises throughput (workers are I/O-latency
   bound, so the optimum is probably not 19 on 12 cores).
 - If Phase 0(c) shows a per-call cost, convert the changed IFCs of a group in one call and split by
   `FileName`/`DocName` afterwards.
-- Expected: 30â€“50 % of the conversion half.
+- Expected: 30–50 % of the conversion half.
 
-### Phase 3 â€” AGOL (1â€“2 days) Â· publish + verify: 76 min â†’ ~30 min
+### Phase 3 — AGOL (1–2 days) · publish + verify: 76 min → ~30 min
 - Build the **reverse index of Web Maps/Web Scenes once per run** (one `get_data()` per web item) and
   reuse it in every publish and in verify; today each publish and each verification re-downloads every
-  web item (`_find_dependent_items` is O(groups Ã— web items)).
-- Make the publish worker cap configurable (currently `min(3, â€¦)`); the wait is on AGOL's side.
+  web item (`_find_dependent_items` is O(groups × web items)).
+- Make the publish worker cap configurable (currently `min(3, …)`); the wait is on AGOL's side.
 - Skip verification when publish is disabled; drop the per-item `content.get` (search results already
   carry `ownerFolder`).
 - Fix folder-id resolution so consolidation runs (or delete the dead path).
 
-### Phase 4 â€” build (1 day) Â· 28 min â†’ 12â€“15 min
-- Submit groups largest-first (the four biggest take 11â€“12 min each and bound the stage).
+### Phase 4 — build (1 day) · 28 min → 12–15 min
+- Submit groups largest-first (the four biggest take 11–12 min each and bound the stage).
 - One multi-value `Append` per group keyed on `FileName` (already stamped by the worker) instead of
-  `CopyFeatures` â†’ `in_memory` â†’ `AddField` â†’ `CalculateField` â†’ `Append` per source (~6300 calls/run).
+  `CopyFeatures` → `in_memory` → `AddField` → `CalculateField` → `Append` per source (~6300 calls/run).
 
-### Phase 5 â€” reliability (1â€“2 days)
+### Phase 5 — reliability (1–2 days)
 - Split the raw conversion cache from the derived (optimised/filtered) cache; version the derived cache
   by rules hash + code version so a denylist change costs post-processing only, never a fresh start.
 - Keep `hash_cache.json` across `--fresh-start`; count the raw IFC total during the scan instead of a
@@ -149,9 +149,9 @@ costs ~6 min regardless of size.
 
 ## 4. Expected outcome
 
-| | today | after phases 1â€“4 |
+| | today | after phases 1–4 |
 |---|---|---|
-| Full run from scratch | 19.4 h | 6â€“9 h (Phase 2 is the uncertain part) |
+| Full run from scratch | 19.4 h | 6–9 h (Phase 2 is the uncertain part) |
 | Weekly run, no IFC changes | 1 h 44 min | ~45 min |
 | Rules change | 19 h (fresh start) | post-processing only (Phase 5) |
 
@@ -192,7 +192,8 @@ several files, writing each row's source to `DocName`. Same seven IFCs, same mac
 | worker incl. post-processing, 7 IFCs | 7 x 199 s (4.0, one per IFC) | 423 s = **60 s per IFC** (22 geoprocessing calls in total) |
 
 Output compared per IFC (GDAL, `FileName`): identical row counts and no missing column. The pipeline
-now batches IFCs of the same group (`processing.ifcs_per_conversion` = 8, `max_batch_mb` = 1024).
+now batches IFCs of the same group (`processing.ifcs_per_conversion` = 8, `max_batch_mb` = 400; IFCs of 50 MB or more are converted on
+their own, `solo_above_mb`, after three large IFCs batched together ran single-threaded for 2 h).
 
 Expected effect on a full rebuild of ~1,600 IFCs with 19 workers, if the I/O-bound parallelism holds:
 roughly 1,600 x 60 s / 19 = ~1.4 h of conversion, against 19 h 22 min in August and ~4.7 h with 4.0's

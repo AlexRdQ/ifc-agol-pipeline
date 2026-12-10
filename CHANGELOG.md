@@ -1,5 +1,36 @@
 # Changelog
 
+## 4.1.0 (2026-12) — data integrity and web scenes
+
+Found while checking a production bridge model that looked incomplete; each fix has a regression test.
+
+### Added
+- `selection.attribute_fields`: manifest values (e.g. design / as-built lifecycle, approval references)
+  become layer attributes; a change in them republishes the group. `selection.max_removed_fraction` refuses
+  a run that would remove too many IFCs at once; an unreadable or empty manifest stops the run instead of
+  retiring every layer. The manifest path honours `selection.host_map`.
+- Web scene layout: a new layer goes into its discipline's group (created if missing); pipeline layers
+  are kept in alphabetical order; layers outside their siblings' group are reported in the run e-mail
+  (`admin.py tidy [--apply]`).
+- `naming.allowed` / `naming.skip_invalid`: IFCs whose names break the convention are listed in the run
+  e-mail and, optionally, left out (their stray groups empty out and their layers are retired).
+- `publishing.agol.scenes_without_popups`: pipeline layers in the listed scenes (e.g. a public app)
+  never open a popup; linked layers copy their sibling's popup settings.
+- `processing.solo_above_mb` (50): large IFCs are converted on their own, in parallel; batching only
+  helps small files (three 255-383 MB IFCs in one batch ran single-threaded for 2 h).
+- Issue templates, `SECURITY.md`, Dependabot; GitHub Actions on v7.
+
+### Fixed
+- Two publish threads re-pointing the same web scene overwrote each other's change (lost update);
+  scene read-modify-writes are now serialised.
+- Merge silently dropped rows whose attribute did not fit the first source's field type (a whole
+  bridge girder); mixed-type fields become text and row counts are verified.
+- IFCs read from folders without `esri_CAD.prj` (every manifest folder) were converted unprojected and
+  published thousands of km away (283 of 1,570 in production). Each batch is now converted from a local
+  copy with the .prj beside it; `processing.expected_extent` fails conversions that land elsewhere.
+- A group was not rebuilt when one of its IFCs was reconverted without a file change.
+- `BIMFileToGeodatabase` coordinates outside `processing.expected_extent` now fail the batch.
+
 ## 4.0.0 (2026-12) — reusable, faster, self-monitoring
 
 ### Breaking / migration
@@ -21,15 +52,6 @@
 - Wrapper: `-Schedule` removed (the weekly re-upload checklist is gone).
 
 ### Added
-- `selection.attribute_fields`: manifest values (e.g. design / as-built lifecycle, approval references)
-  become layer attributes; a change in them republishes the group. `selection.max_removed_fraction` refuses
-  a run that would remove too many IFCs at once; an unreadable or empty manifest stops the run instead of
-  retiring every layer. The manifest path honours `selection.host_map`.
-- Web scene layout: a new layer goes into its discipline's group (created if missing); pipeline layers
-  are kept in alphabetical order; layers outside their siblings' group are reported in the run e-mail
-  (`admin.py tidy [--apply]`).
-- `naming.allowed` / `naming.skip_invalid`: IFCs whose names break the convention are listed in the run
-  e-mail and, optionally, left out (their stray groups empty out and their layers are retired).
 - `publishing.agol.link_new_layers_to`: new layers are added to the listed web scenes next to their
   discipline; `admin.py link` does the same for layers no web scene uses. A stored layer whose title
   differs from the group's is never overwritten (a fuzzy match once replaced another group's layer).
@@ -65,13 +87,6 @@
 - The publish worker cap of 3 is now just the default of `publishing.max_publish_workers`.
 
 ### Fixed
-- Two publish threads re-pointing the same web scene overwrote each other's change (lost update);
-  scene read-modify-writes are now serialised.
-- Merge silently dropped rows whose attribute did not fit the first source's field type (a whole
-  bridge girder); mixed-type fields become text and row counts are verified.
-- IFCs read from folders without `esri_CAD.prj` (every manifest folder) were converted unprojected and
-  published thousands of km away (283 of 1,570 in production). Each batch is now converted from a local
-  copy with the .prj beside it; `processing.expected_extent` fails conversions that land elsewhere.
 - A failed conversion deleted the IFC's previous cache, so the IFC vanished from its layer; caches are
   now written to a new path per content and the old one is kept until the new one succeeds.
 - Replaced and removed caches are deleted (they used to accumulate).
